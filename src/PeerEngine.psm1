@@ -11,6 +11,8 @@ Import-Module (Join-Path $PSScriptRoot 'SyncEngine.psm1')
 function Get-Sha256([string]$Text) { $sha = [Security.Cryptography.SHA256]::Create(); ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))) -replace '-', '').ToLower() }
 function Add-PAudit($Entry) { $Entry['ts'] = (Get-Date).ToUniversalTime().ToString('o'); $Entry['run'] = $script:PRun; [void]$script:PAudit.Add($Entry) }
 
+$script:AutoFields = @('fileAs')   # filled in by Exchange itself
+
 # ---- human-readable log helpers
 $script:FieldLabels = @{ displayName = 'Name'; givenName = 'First name'; middleName = 'Middle name'; surname = 'Last name'; nickName = 'Nickname'; title = 'Title'
   generation = 'Suffix'; fileAs = 'File as'; companyName = 'Company'; jobTitle = 'Job title'; department = 'Department'; officeLocation = 'Office'
@@ -51,13 +53,20 @@ function Add-ChangeLines($Lines, $Plan, [bool]$Dry, [string]$Peer) {
 }
 
 # What my colleague will see change in MY shared contacts, compared with what I published last time.
-function Get-SentLines($OldPublished, $NewContacts, $Unshared, [string]$Peer, [bool]$Dry) {
+function Get-SentLines($OldPublished, $NewContacts, $Unshared, [string]$Peer, [bool]$Dry, $PeerContacts = $null) {
   $L = New-Object System.Collections.ArrayList
   $old = if ($OldPublished) { $OldPublished } else { @{} }
   $w = if ($Dry) { 'WOULD ' } else { '' }
   foreach ($sid in @($NewContacts.Keys | Sort-Object { Get-ContactName $NewContacts[$_] })) {
     $n = $NewContacts[$sid]; $name = Get-ContactName $n
-    if (-not $old.ContainsKey($sid)) { [void]$L.Add("  ${w}SHARE the contact `"$name`" (new). $Peer will get it the next time they sync."); continue }
+    if (-not $old.ContainsKey($sid)) {
+      if ($PeerContacts -and $PeerContacts.ContainsKey($sid)) {
+        # The contact came FROM the colleague: listing it in my shared file only confirms it arrived. It is not new to them.
+        $d = @(Get-ChangedFields $PeerContacts[$sid] $n)
+        if (-not $d.Count) { [void]$L.Add("  ${w}CONFIRM the contact `"$name`", which you received from $Peer. It is only listed in your shared file so they can see it arrived; nothing new is sent to them."); continue }
+      }
+      [void]$L.Add("  ${w}SHARE the contact `"$name`" (new). $Peer will get it the next time they sync."); continue
+    }
     $f = @(Get-ChangedFields $old[$sid] $n)
     if ($f.Count) {
       [void]$L.Add("  ${w}EDIT the contact `"$name`" that you share. $Peer will see:")
@@ -238,7 +247,20 @@ function Invoke-PeerSync {
         if ((Get-ContactDigest $me_) -eq [string]$peerSnap.Deleted[$sid]) { $base = Remove-Meta $me_ }    # they deleted it and I never changed it: follow the delete
         else { Add-PAudit @{ action = 'peer-deleted-but-i-edited:keeping'; sid = $sid } }                  # edit beats delete: stays pending and is re-published
       }
+      if ($base -and $peerSnap -and (($me_ -and -not $other) -or (-not $me_ -and $other))) {
+        # Delete versus edit: fields the SERVER fills in by itself (e.g. "File as") must not count as someone's edit, or a delete would never go through.
+        $src = if ($me_) { $me_ } else { $other }; $base = Copy-Contact $base
+        foreach ($af in $script:AutoFields) { if ($src.ContainsKey($af)) { $base[$af] = $src[$af] } else { [void]$base.Remove($af) } }
+      }
       $plan = New-Plan $sid $base @{ A = $me_; B = $other } $tomb
+      if ($peerSnap -and $me_ -and $base -and -not $other -and $plan.Result.A) {
+        # The other person no longer shares this contact, but I still have it: say WHY it was kept (edited here since the last sync), field by field.
+        $kn = Get-ContactName $me_; $fd = @(Get-ChangedFields $me_ $base)
+        [void]$chg.Add("  KEPT the contact `"$kn`". $Peer deleted it, but your copy differs from the version you last agreed on, so your copy wins and it will be shared again. Fields that differ:")
+        if ($fd.Count) { foreach ($f in $fd) { [void]$chg.Add("      $(Format-FieldLabel $f): last agreed `"$(Format-FieldValue $f $(if ($base.ContainsKey($f)) { $base[$f] } else { $null }))`", now `"$(Format-FieldValue $f $(if ($me_.ContainsKey($f)) { $me_[$f] } else { $null }))`"") } }
+        else { [void]$chg.Add('      (no field differs; this is unexpected, please send this log)') }
+        Add-PAudit @{ action = 'peer-deleted-but-kept'; sid = $sid; fields = $fd }
+      }
       $plan.Ops = @($plan.Ops | Where-Object { $_.Side -eq 'A' })                     # the peer's side is virtual: nothing there is ever written
       $plan.PendingNewShare = (-not $base -and -not $other)
       $plans += $plan
@@ -323,7 +345,7 @@ function Invoke-PeerSync {
       $kinds = @{}; foreach ($plan in $plans) { foreach ($op in $plan.Ops) { $kinds[$op.Kind] = 1 + [int]$kinds[$op.Kind] } }
       $shNow = @{}; foreach ($k in $mine.Keys) { if (Test-Shared $mine[$k]) { $shNow[$k] = Remove-Meta $mine[$k] } }
       $unshNow = @(@($pub.unshared.Keys) + @($plans | Where-Object { $_.Result.Unlinked } | ForEach-Object { $_.Sid }))
-      $sent = @(Get-SentLines $(if ($ownSnap) { $ownSnap.Contacts } else { $null }) $shNow $unshNow $Peer $true)
+      $sent = @(Get-SentLines $(if ($ownSnap) { $ownSnap.Contacts } else { $null }) $shNow $unshNow $Peer $true $(if ($peerSnap) { $peerSnap.Contacts } else { $null }))
       $wc = @(); foreach ($plan in $plans) { foreach ($f in $plan.Result.Conflicts) { $wc += , @{ name = $(if ($plan.Cur['A']) { $plan.Cur['A']['displayName'] } else { $plan.Cur['B']['displayName'] }); field = $f } } }
       Set-StoreJson $Store 'reports/dry-run-latest.json' @{ generated = (Get-Date).ToUniversalTime().ToString('o'); run = $RunId; wouldWriteToMyMailbox = $kinds; wouldConflict = $wc; needsReview = $review.Count; peerGeneration = $summary.PeerGeneration; wouldPublish = 'not in dry-run' }
     }
@@ -348,7 +370,7 @@ function Invoke-PeerSync {
         foreach ($k in @($pub.deleted.Keys)) { if (((Get-Date).ToUniversalTime() - [datetime]::Parse($pub.deleted[$k]['at']).ToUniversalTime()).TotalDays -gt 60) { [void]$pub.deleted.Remove($k) } }
         $delMap = @{}; foreach ($k in $pub.deleted.Keys) { $delMap[$k] = [string]$pub.deleted[$k]['digest'] }
         $vanished = @(@($pub.sids) | Where-Object { $_ -and -not $contacts.ContainsKey($_) -and -not $pub.unshared.ContainsKey($_) })
-        $sent = @(Get-SentLines $(if ($ownSnap) { $ownSnap.Contacts } else { $null }) $contacts @($pub.unshared.Keys) $Peer $false)
+        $sent = @(Get-SentLines $(if ($ownSnap) { $ownSnap.Contacts } else { $null }) $contacts @($pub.unshared.Keys) $Peer $false $(if ($peerSnap) { $peerSnap.Contacts } else { $null }))
         if ($vanished.Count -gt $MaxWrites) {
           Add-PAudit @{ action = 'ABORT-PUBLISH:too-many-contacts-vanished'; count = $vanished.Count; cap = $MaxWrites }; $summary.Status = 'aborted-snapshot-shrink'
         } else {

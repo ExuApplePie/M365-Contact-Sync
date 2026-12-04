@@ -118,6 +118,17 @@ H-Edit 'a' $aId @{ jobTitle = 'Director' }; [void](RunA $w -Live); [void](RunB $
 H-Edit 'b' $bId @{ companyName = 'Acme' }; H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live); [void](RunA $w -Live)
 Check ((Count 'a') -eq 1 -and (Count 'b') -eq 1) 'edit by B after receiving still beats the delete'
 
+# 4b3. the server adds "File as" to the colleague's copy after import: that is not an edit, so a delete must still go through (both directions)
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'b' $bId @{ fileAs = 'Lee, Ann' }; H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) 'delete goes through although the server added File as to the other copy'
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'b' $bId @{ fileAs = 'Lee, Ann' }; [void](RunB $w -Live); H-Del 'b' $bId; [void](RunB $w -Live); [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) 'delete by B goes through after the server-added File as'
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'b' $bId @{ companyName = 'Acme' }; H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((Count 'b') -eq 1 -and ((& $w.sB.GetText 'logs/latest.txt') -match 'KEPT the contact "Ann Lee"') -and ((& $w.sB.GetText 'logs/latest.txt') -match 'Company: last agreed')) 'a real edit keeps the contact, and the log says why'
+
 # 4c. an open conflict stays open until both copies agree, through any number of runs, dry-runs and a missing/bad peer file
 $w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')['_id']
 H-Edit 'a' $aId @{ jobTitle = 'Partner' }; H-Edit 'b' $bId @{ jobTitle = 'Manager' }
@@ -158,6 +169,11 @@ H-Del 'a' $aId; [void](RunA $w)
 Check ((& $w.sA.GetText 'logs/latest.txt') -match 'WOULD DELETE the contact "Ann Lee" for') 'log: a test run says what a delete WOULD do'
 [void](RunA $w -Live)
 Check ((& $w.sA.GetText 'logs/latest.txt') -match '\bDELETE the contact "Ann Lee" for' -and (& $w.sA.GetText 'logs/latest.txt') -notmatch 'WOULD') 'log: a live delete is described for the colleague'
+
+# the colleague's contact that I just received is only CONFIRMED in my shared file, never described as a new share
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -Live)
+$lb = & $w.sB.GetText 'logs/latest.txt'
+Check ($lb -match 'CREATED the contact "Ann Lee"' -and $lb -match 'CONFIRM the contact "Ann Lee", which you received' -and $lb -notmatch 'SHARE the contact') 'log: a contact received from the colleague is confirmed, not "shared as new"'
 
 # 5. unshare: both copies kept, link and tag removed on both
 $w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')['_id']
