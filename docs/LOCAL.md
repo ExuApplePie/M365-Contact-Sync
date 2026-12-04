@@ -38,7 +38,7 @@ Instead of `Files.ReadWrite.All`, the app can be limited to exactly one site. A 
 1. **Register an app** (Entra admin centre, App registrations, New registration, this tenant only). Authentication: **Allow public client flows = Yes**. API permissions, Microsoft Graph, **Delegated**: `Contacts.ReadWrite`, `Sites.Selected`, `offline_access`, then **Grant admin consent**. Copy the Application (client) ID.
 2. **Grant it the site** (a SharePoint/Global admin, once):
    ```powershell
-   .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -AppId <client id> -AppName contact-sync
+   .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -AppId <client id> -AppName contact-sync -Grant
    .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -List      # check
    ```
    The admin sign-in for this call asks for `Sites.FullControl.All` once; nothing keeps it.

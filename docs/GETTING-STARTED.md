@@ -64,7 +64,7 @@ There is no secret or certificate to create: this kind of app has none, and noth
 2. From the `contact-sync` folder, as the admin:
 
    ```powershell
-   .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -AppId <client id> -AppName contact-sync
+   .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -AppId <client id> -AppName contact-sync -Grant
    ```
 
    It shows a code and a web address. Open the address, enter the code, sign in as the admin, and approve the one-off `Sites.FullControl.All` prompt (it is not kept).
@@ -256,4 +256,4 @@ Instead of typing the long command each time, copy `config.example.json` to `con
 
 `config.json` is git-ignored, so the addresses, client ID and tenant ID never go to the public repo. None of them is a password (this tool has no secret), but do not commit them anyway. Share the filled-in file with your colleague over Teams, changing `me` and `peer` for their copy.
 
-`tools\Export-Contacts.ps1` and `tools\Grant-SiteAccess.ps1` read the same `config.json`: `me` (the mailbox to export), `sharePointSite`, `clientId` (the app to grant) and `tenant`. With the file filled in, `.\tools\Export-Contacts.ps1` and `.\tools\Grant-SiteAccess.ps1` need no parameters. Note: with `clientId` in the file, running `Grant-SiteAccess.ps1` with no switches **grants** the app access to the site; add `-List` to only look.
+`tools\Export-Contacts.ps1` and `tools\Grant-SiteAccess.ps1` read the same `config.json`: `me` (the mailbox to export), `sharePointSite`, `clientId` (the app to grant) and `tenant`. With the file filled in, `.\tools\Export-Contacts.ps1` and `.\tools\Grant-SiteAccess.ps1` need no parameters. Granting needs the explicit `-Grant` switch; by default `Grant-SiteAccess.ps1` only lists who has access.
