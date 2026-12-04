@@ -1,0 +1,8 @@
+{
+  "me": "you@yourfirm.com",
+  "peer": "colleague@yourfirm.com",
+  "sharePointSite": "https://yourfirm.sharepoint.com/sites/YourSite",
+  "sitesSelected": true,
+  "clientId": "00000000-0000-0000-0000-000000000000",
+  "tenant": "00000000-0000-0000-0000-000000000000"
+}

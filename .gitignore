@@ -6,3 +6,4 @@ data/
 *.log
 *.tmp
 cs-test-*/
+config.json

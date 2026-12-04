@@ -22,8 +22,9 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][string]$Me,             # your address: must be the account you sign in with
-  [Parameter(Mandatory)][string]$Peer,           # your colleague's address
+  [string]$Me,                                   # your address: must be the account you sign in with (or set "me" in config.json)
+  [string]$Peer,                                 # your colleague's address (or "peer" in config.json)
+  [string]$Config = (Join-Path $PSScriptRoot 'config.json'),   # optional settings file, see config.example.json (git-ignored)
   # WHERE you and your colleague exchange files. Use ONE of these two:
   [string]$SharePointSite,                       # e.g. https://yourfirm.sharepoint.com/sites/Firm : reads/writes the document library directly via Graph
   [string]$Library = 'Documents',                #   ...which library on that site
@@ -38,6 +39,20 @@ param(
   [string]$ClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
 )
 $ErrorActionPreference = 'Stop'
+# Optional config.json: any setting not given on the command line is read from it. The command line always wins.
+if (Test-Path -LiteralPath $Config) {
+  $cfg = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
+  $map = @{ me = 'Me'; peer = 'Peer'; sharePointSite = 'SharePointSite'; library = 'Library'; folder = 'Folder'; exchangeDir = 'ExchangeDir'
+            dataDir = 'DataDir'; tenant = 'Tenant'; clientId = 'ClientId'; maxWrites = 'MaxWrites'; sitesSelected = 'SitesSelected' }
+  foreach ($prop in $cfg.PSObject.Properties) {
+    if ($prop.Name -like '_*') { continue }
+    if (-not $map.ContainsKey($prop.Name)) { throw "config.json: unknown setting '$($prop.Name)'. Allowed: $($map.Keys -join ', ')" }
+    $pn = $map[$prop.Name]
+    if ($PSBoundParameters.ContainsKey($pn)) { continue }
+    if ($pn -eq 'SitesSelected') { $SitesSelected = [bool]$prop.Value } elseif ($pn -eq 'MaxWrites') { $MaxWrites = [int]$prop.Value } else { Set-Variable -Name $pn -Value ([string]$prop.Value) }
+  }
+}
+if (-not $Me -or -not $Peer) { throw 'Say who you are and who your colleague is: -Me and -Peer, or "me" and "peer" in config.json.' }
 foreach ($m in 'ContactMerge', 'Store', 'DeviceAuth', 'GraphClient', 'SharePointStore', 'SyncEngine', 'PeerEngine') { Import-Module (Join-Path $PSScriptRoot "src\$m.psm1") -Force }
 
 $store = New-FileStore $DataDir
