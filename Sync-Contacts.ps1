@@ -42,6 +42,8 @@ param(
   [string]$ClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
 )
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 # (Defaults are set here, not in param(): on Windows PowerShell 5.1 $PSScriptRoot is empty in param defaults under -File.)
 if (-not $Config) { $Config = Join-Path $PSScriptRoot 'config.json' }
 # Optional config.json: any setting not given on the command line is read from it. The command line always wins.

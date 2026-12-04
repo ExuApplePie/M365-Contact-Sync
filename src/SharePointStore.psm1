@@ -2,6 +2,17 @@
 # Same shape as New-FileStore (GetText / PutText / Lock / Unlock), so it can be passed to Invoke-PeerSync as -Exchange.
 # Only the single folder you name is read or written. UNVERIFIED against a real tenant (see README).
 Set-StrictMode -Version 2.0
+# Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+
+# A connection-level failure (no HTTP answer at all): worth retrying a few times, unlike a real 401/403/404.
+function Test-TransientNetworkError($ErrorRecord) {
+  $ex = $ErrorRecord.Exception
+  $hasResponse = $false; try { $hasResponse = ($null -ne $ex.Response) } catch {}
+  if ($hasResponse) { return $false }
+  $msg = ''; $e = $ex; while ($e) { $msg += ' ' + $e.Message; $e = $e.InnerException }
+  [bool]($msg -match 'underlying connection was closed|unexpected error occurred on a send|forcibly closed|connection reset|could not be established|timed out|timeout|unable to connect|temporary failure|name could not be resolved|No such host|aborted')
+}
 
 function Invoke-SPTransport([string]$Method, [string]$Uri, $Body, [string]$Token) {
   for ($n = 0; $n -lt 6; $n++) {
@@ -12,6 +23,9 @@ function Invoke-SPTransport([string]$Method, [string]$Uri, $Body, [string]$Token
       $text = if ($r.RawContentStream) { [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) } else { [string]$r.Content }
       return @{ Status = [int]$r.StatusCode; Text = $text }
     } catch {
+      if ($n -lt 4 -and (Test-TransientNetworkError $_)) {
+        Write-Host "   (connection hiccup, trying again in $([int][math]::Pow(2, $n + 1))s...)" -ForegroundColor DarkYellow; Start-Sleep -Seconds ([int][math]::Pow(2, $n + 1)); continue
+      }
       $code = 0; try { $code = [int]$_.Exception.Response.StatusCode } catch {}
       if ($code -in 404, 409) { return @{ Status = $code; Text = '' } }
       if ($code -in 429, 503, 504) { Start-Sleep -Seconds ([math]::Pow(2, $n + 1)); continue }

@@ -30,23 +30,47 @@ function Format-FieldValue([string]$F, $V) {
 function Get-ContactName($C) { if ($C -and $C.ContainsKey('displayName') -and $C['displayName']) { [string]$C['displayName'] } elseif ($C -and $C.ContainsKey('emailAddresses') -and @($C['emailAddresses']).Count) { [string]@($C['emailAddresses'])[0] } else { '(no name)' } }
 function Add-ChangeLines($Lines, $Plan, [bool]$Dry, [string]$Peer) {
   $cur = $Plan.Cur['A']
+  $v = @{ create = $(if ($Dry) { 'WOULD CREATE' } else { 'CREATED' }); edit = $(if ($Dry) { 'WOULD EDIT' } else { 'EDITED' }); delete = $(if ($Dry) { 'WOULD DELETE' } else { 'DELETED' }) }
   foreach ($op in $Plan.Ops) {
     $name = if ($op.Kind -eq 'create') { Get-ContactName $op.Contact } else { Get-ContactName $cur }
     switch ($op.Kind) {
       'create' {
-        [void]$Lines.Add("  ADDED     $name  (new contact from $Peer)")
-        foreach ($f in 'companyName', 'jobTitle', 'emailAddresses', 'mobilePhone', 'businessPhones') { if ($op.Contact.ContainsKey($f) -and @($op.Contact[$f]).Count -and "$(@($op.Contact[$f])[0])" -ne '') { [void]$Lines.Add("              $(Format-FieldLabel $f): $(Format-FieldValue $f $op.Contact[$f])") } }
+        [void]$Lines.Add("  $($v.create) the contact `"$name`" in your Contacts. It is new: $Peer shared it with you.")
+        foreach ($f in 'companyName', 'jobTitle', 'emailAddresses', 'mobilePhone', 'businessPhones') { if ($op.Contact.ContainsKey($f) -and @($op.Contact[$f]).Count -and "$(@($op.Contact[$f])[0])" -ne '') { [void]$Lines.Add("      $(Format-FieldLabel $f): $(Format-FieldValue $f $op.Contact[$f])") } }
       }
       'patch' {
         if (@($op.Fields).Count) {
-          [void]$Lines.Add("  UPDATED   $name  (changed by $Peer)")
-          foreach ($f in $op.Fields) { [void]$Lines.Add("              $(Format-FieldLabel $f): $(Format-FieldValue $f $(if ($cur -and $cur.ContainsKey($f)) { $cur[$f] } else { $null }))  ->  $(Format-FieldValue $f $(if ($op.Contact.ContainsKey($f)) { $op.Contact[$f] } else { $null }))") }
-        } elseif (-not $Plan.Result.Unlinked) { [void]$Lines.Add("  LINKED    $name  (now matched with $Peer's copy; no fields changed)") }
+          [void]$Lines.Add("  $($v.edit) the contact `"$name`" in your Contacts. $Peer changed it, so your copy was brought up to date:")
+          foreach ($f in $op.Fields) { [void]$Lines.Add("      $(Format-FieldLabel $f): was `"$(Format-FieldValue $f $(if ($cur -and $cur.ContainsKey($f)) { $cur[$f] } else { $null }))`", now `"$(Format-FieldValue $f $(if ($op.Contact.ContainsKey($f)) { $op.Contact[$f] } else { $null }))`"") }
+        } elseif (-not $Plan.Result.Unlinked) { [void]$Lines.Add("  LINKED the contact `"$name`" with $Peer's copy of it (no field was changed).") }
       }
-      'delete' { [void]$Lines.Add("  REMOVED   $name  (deleted by $Peer; it goes to your Deleted Items)") }
+      'delete' { [void]$Lines.Add("  $($v.delete) the contact `"$name`" from your Contacts. $Peer deleted it, so it was removed here too (it is in your Deleted Items).") }
     }
   }
-  if ($Plan.Result.Unlinked) { [void]$Lines.Add("  UNSHARED  $(Get-ContactName $(if ($cur) { $cur } else { $Plan.Cur['B'] }))  (sharing stopped; both copies are kept but no longer linked)") }
+  if ($Plan.Result.Unlinked) { [void]$Lines.Add("  STOPPED SHARING the contact `"$(Get-ContactName $(if ($cur) { $cur } else { $Plan.Cur['B'] }))`". Both copies are kept, but they are no longer linked.") }
+}
+
+# What my colleague will see change in MY shared contacts, compared with what I published last time.
+function Get-SentLines($OldPublished, $NewContacts, $Unshared, [string]$Peer, [bool]$Dry) {
+  $L = New-Object System.Collections.ArrayList
+  $old = if ($OldPublished) { $OldPublished } else { @{} }
+  $w = if ($Dry) { 'WOULD ' } else { '' }
+  foreach ($sid in @($NewContacts.Keys | Sort-Object { Get-ContactName $NewContacts[$_] })) {
+    $n = $NewContacts[$sid]; $name = Get-ContactName $n
+    if (-not $old.ContainsKey($sid)) { [void]$L.Add("  ${w}SHARE the contact `"$name`" (new). $Peer will get it the next time they sync."); continue }
+    $f = @(Get-ChangedFields $old[$sid] $n)
+    if ($f.Count) {
+      [void]$L.Add("  ${w}EDIT the contact `"$name`" that you share. $Peer will see:")
+      foreach ($x in $f) { [void]$L.Add("      $(Format-FieldLabel $x): was `"$(Format-FieldValue $x $(if ($old[$sid].ContainsKey($x)) { $old[$sid][$x] } else { $null }))`", now `"$(Format-FieldValue $x $(if ($n.ContainsKey($x)) { $n[$x] } else { $null }))`"") }
+    }
+  }
+  foreach ($sid in @($old.Keys)) {
+    if ($NewContacts.ContainsKey($sid)) { continue }
+    $name = Get-ContactName $old[$sid]
+    if (@($Unshared) -contains $sid) { [void]$L.Add("  ${w}STOP SHARING the contact `"$name`". $Peer keeps their copy, but it is no longer linked to yours.") }
+    else { [void]$L.Add("  ${w}DELETE the contact `"$name`" for $Peer. You deleted it, so their copy will be deleted the next time they sync (unless they edited it since you last published).") }
+  }
+  $L
 }
 
 # ---- snapshot file: {meta..., payload: "<json string>"} ; sha256 is over the payload string itself (robust to partial sync of the file)
@@ -79,7 +103,7 @@ function Get-AdjustedBase($Merged, $OldBase, $Peer) {
   $b
 }
 
-function Write-RunLog($Store, [string]$Me, [string]$Peer, $Summary, [bool]$Dry, $Chg, $Open, $WouldConflict, $Review, $PeerSnap, [int]$OwnCount, [int]$PubCount) {
+function Write-RunLog($Store, [string]$Me, [string]$Peer, $Summary, [bool]$Dry, $Chg, $Open, $WouldConflict, $Review, $PeerSnap, [int]$OwnCount, [int]$PubCount, $Sent) {
   $now = Get-Date
   $status = switch ($Summary.Status) {
     'ok' { 'Finished normally.' }
@@ -97,11 +121,12 @@ function Write-RunLog($Store, [string]$Me, [string]$Peer, $Summary, [bool]$Dry, 
   [void]$L.Add("Your Contacts folder:  $OwnCount contact(s)")
   [void]$L.Add("Colleague's file:      $(if ($PeerSnap) { "version $($PeerSnap.Generation), $(@($PeerSnap.Contacts.Keys).Count) shared contact(s)" } else { 'not found / not usable' })")
   [void]$L.Add('')
-  [void]$L.Add($(if ($Dry) { "CHANGES THAT WOULD BE MADE TO YOUR CONTACTS ($(@($Chg).Count) line(s))" } else { "CHANGES MADE TO YOUR CONTACTS ($(@($Chg).Count) line(s))" }))
+  [void]$L.Add($(if ($Dry) { "CHANGES THAT WOULD BE MADE TO YOUR CONTACTS (coming from $Peer) ($(@($Chg).Count) line(s))" } else { "CHANGES MADE TO YOUR CONTACTS (coming from $Peer)  ($(@($Chg).Count) line(s))" }))
   if (@($Chg).Count) { foreach ($x in $Chg) { [void]$L.Add([string]$x) } } else { [void]$L.Add('  (none)') }
   [void]$L.Add('')
-  [void]$L.Add("PUBLISHED FOR YOUR COLLEAGUE")
-  [void]$L.Add($(if ($Dry) { '  (test run: nothing is published)' } elseif ($Summary.Published) { "  Yes: $PubCount shared contact(s) published." } else { '  Nothing new to publish.' }))
+  [void]$L.Add($(if ($Dry) { "CHANGES THAT WOULD BE SENT TO YOUR COLLEAGUE ($(@($Sent).Count) line(s))" } else { "CHANGES SENT TO YOUR COLLEAGUE ($(@($Sent).Count) line(s))" }))
+  [void]$L.Add($(if ($Dry) { '  (test run: nothing is published)' } elseif ($Summary.Published) { "  Published: your shared list now has $PubCount contact(s)." } else { '  Nothing was published.' }))
+  if (@($Sent).Count) { foreach ($x in $Sent) { [void]$L.Add([string]$x) } } else { [void]$L.Add('  (none)') }
   [void]$L.Add('')
   [void]$L.Add("CONFLICTS STILL OPEN ($(@($Open).Count))  (they stay until both copies agree)")
   if (@($Open).Count) { foreach ($c in $Open) { [void]$L.Add("  $($c.name), $(Format-FieldLabel $c.field): yours = $(Format-FieldValue $c.field $c.mine), your colleague's = $(Format-FieldValue $c.field $c.theirs)" + $(if ($c.ContainsKey('firstSeen')) { "  (open since $(([datetime]$c.firstSeen).ToLocalTime().ToString('yyyy-MM-dd HH:mm')))" } else { '' })) } } else { [void]$L.Add('  (none)') }
@@ -134,7 +159,7 @@ function Invoke-PeerSync {
   if ($Live -and -not $liveOk) { Add-PAudit @{ action = 'live-requested-but-control.json-not-armed:running-dry' } }
   $dry = -not $liveOk; $summary.Mode = if ($dry) { 'dry-run' } else { 'live' }
   if (-not (& $Store.Lock 'run.lock' 30)) { $summary.Status = 'locked'; return $summary }
-  $chg = New-Object System.Collections.ArrayList; $open = @(); $wc = @(); $review = @{}; $peerSnap = $null; $pubCount = 0; $script:PLogOwn = 0
+  $chg = New-Object System.Collections.ArrayList; $open = @(); $wc = @(); $review = @{}; $peerSnap = $null; $pubCount = 0; $sent = @(); $script:PLogOwn = 0
   try {
     $state = Get-StoreJson $Store 'state.json'
     if (-not $state) { $state = @{} }
@@ -162,7 +187,7 @@ function Invoke-PeerSync {
     }
 
     $ownSnap = $null                                 # what I last published (used to tell "I deleted it" from "never had it")
-    if ($peerSnap) { try { $ot = & $Exchange.GetText "snapshot-$Me.json"; if ($ot) { $ownSnap = Read-Snapshot $ot $Me } } catch {} }
+    try { $ot = & $Exchange.GetText "snapshot-$Me.json"; if ($ot) { $ownSnap = Read-Snapshot $ot $Me } } catch {}
 
     # ---- decide which sids to look at; handle new/unlinked contacts
     $unlinkedOwn = @($own | Where-Object { -not $_['_syncId'] -and (Test-Shared $_) })
@@ -296,6 +321,9 @@ function Invoke-PeerSync {
     Write-Progress -Activity 'Updating your contacts' -Completed
     if ($dry) {
       $kinds = @{}; foreach ($plan in $plans) { foreach ($op in $plan.Ops) { $kinds[$op.Kind] = 1 + [int]$kinds[$op.Kind] } }
+      $shNow = @{}; foreach ($k in $mine.Keys) { if (Test-Shared $mine[$k]) { $shNow[$k] = Remove-Meta $mine[$k] } }
+      $unshNow = @(@($pub.unshared.Keys) + @($plans | Where-Object { $_.Result.Unlinked } | ForEach-Object { $_.Sid }))
+      $sent = @(Get-SentLines $(if ($ownSnap) { $ownSnap.Contacts } else { $null }) $shNow $unshNow $Peer $true)
       $wc = @(); foreach ($plan in $plans) { foreach ($f in $plan.Result.Conflicts) { $wc += , @{ name = $(if ($plan.Cur['A']) { $plan.Cur['A']['displayName'] } else { $plan.Cur['B']['displayName'] }); field = $f } } }
       Set-StoreJson $Store 'reports/dry-run-latest.json' @{ generated = (Get-Date).ToUniversalTime().ToString('o'); run = $RunId; wouldWriteToMyMailbox = $kinds; wouldConflict = $wc; needsReview = $review.Count; peerGeneration = $summary.PeerGeneration; wouldPublish = 'not in dry-run' }
     }
@@ -320,6 +348,7 @@ function Invoke-PeerSync {
         foreach ($k in @($pub.deleted.Keys)) { if (((Get-Date).ToUniversalTime() - [datetime]::Parse($pub.deleted[$k]['at']).ToUniversalTime()).TotalDays -gt 60) { [void]$pub.deleted.Remove($k) } }
         $delMap = @{}; foreach ($k in $pub.deleted.Keys) { $delMap[$k] = [string]$pub.deleted[$k]['digest'] }
         $vanished = @(@($pub.sids) | Where-Object { $_ -and -not $contacts.ContainsKey($_) -and -not $pub.unshared.ContainsKey($_) })
+        $sent = @(Get-SentLines $(if ($ownSnap) { $ownSnap.Contacts } else { $null }) $contacts @($pub.unshared.Keys) $Peer $false)
         if ($vanished.Count -gt $MaxWrites) {
           Add-PAudit @{ action = 'ABORT-PUBLISH:too-many-contacts-vanished'; count = $vanished.Count; cap = $MaxWrites }; $summary.Status = 'aborted-snapshot-shrink'
         } else {
@@ -341,7 +370,7 @@ function Invoke-PeerSync {
     if (@($script:PAudit | Where-Object { $_.action -ne 'no-changes' }).Count) {
       & $Store.PutText "audit/$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))-$RunId.jsonl" ((@($script:PAudit | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 5 }) -join "`n") + "`n")
     }
-    if ($summary.Status -ne 'locked') { try { Write-RunLog $Store $Me $Peer $summary $dry $chg $open $wc $review $peerSnap $script:PLogOwn $pubCount } catch { Write-Warning "Could not write the readable log: $($_.Exception.Message)" } }
+    if ($summary.Status -ne 'locked') { try { Write-RunLog $Store $Me $Peer $summary $dry $chg $open $wc $review $peerSnap $script:PLogOwn $pubCount $sent } catch { Write-Warning "Could not write the readable log: $($_.Exception.Message)" } }
     & $Store.Unlock 'run.lock'
   }
 }

@@ -1,6 +1,8 @@
 # Delegated sign-in for running the sync by hand from a PC: the signed-in person's own rights, nothing more.
 # Device-code flow (works in plain Windows PowerShell 5.1, no modules). Refreshes silently while a run is going.
 Set-StrictMode -Version 2.0
+# Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
 # ---- optional saved sign-in: the refresh token, encrypted with Windows DPAPI (only THIS Windows user on THIS PC can read it)
 function Protect-Secret([string]$Text) { ConvertTo-SecureString $Text -AsPlainText -Force | ConvertFrom-SecureString }
@@ -86,8 +88,11 @@ function Connect-Delegated {
 function Get-DelegatedAccessToken {
   if (-not (Get-Variable -Name Auth -Scope Script -ErrorAction SilentlyContinue)) { throw 'Not signed in: call Connect-Delegated first.' }
   if ((Get-Date) -gt $script:Auth.Expires.AddMinutes(-5) -and $script:Auth.Refresh) {
-    $t = Invoke-RestMethod -Method Post -Uri "$($script:Auth.Base)/token" -Body @{
-      grant_type = 'refresh_token'; client_id = $script:Auth.ClientId; refresh_token = $script:Auth.Refresh; scope = $script:Auth.Scope }
+    $t = $null
+    for ($try = 0; $try -lt 4 -and -not $t; $try++) {
+      try { $t = Invoke-RestMethod -Method Post -Uri "$($script:Auth.Base)/token" -Body @{ grant_type = 'refresh_token'; client_id = $script:Auth.ClientId; refresh_token = $script:Auth.Refresh; scope = $script:Auth.Scope } }
+      catch { $hasResp = $false; try { $hasResp = ($null -ne $_.Exception.Response) } catch {}; if ($hasResp -or $try -ge 3) { throw }; Start-Sleep -Seconds (2 * ($try + 1)) }
+    }
     $script:Auth.Access = $t.access_token; if ($t.refresh_token) { $script:Auth.Refresh = $t.refresh_token }
     $script:Auth.Expires = (Get-Date).AddSeconds([int]$t.expires_in)
     Save-AuthCache

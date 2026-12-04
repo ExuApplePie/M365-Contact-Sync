@@ -138,16 +138,26 @@ Check ((ConfCount $w) -eq 0) 'conflict clears once both copies agree'
 # 4d. every run writes a human-readable log
 $w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -Live)
 $log = & $w.sB.GetText 'logs/latest.txt'
-Check ($log -match 'LIVE RUN' -and $log -match 'ADDED\s+Ann Lee' -and $log -match 'CHANGES MADE') 'log: B''s live run lists the added contact'
+Check ($log -match 'LIVE RUN' -and $log -match 'CREATED the contact "Ann Lee"' -and $log -match 'CHANGES MADE') 'log: B''s live run lists the added contact'
 $bId = (Find-By 'b' 'Ann Lee')['_id']; Round $w; H-Edit 'a' $aId @{ jobTitle = 'Director' }; [void](RunA $w -Live); [void](RunB $w -Live)
 $log = & $w.sB.GetText 'logs/latest.txt'
-Check ($log -match 'UPDATED\s+Ann Lee' -and $log -match 'Job title: CFO  ->  Director') 'log: an update shows old and new value'
+Check ($log -match 'EDITED the contact "Ann Lee"' -and $log -match 'Job title: was "CFO", now "Director"') 'log: an update shows old and new value'
 H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
 $log = & $w.sB.GetText 'logs/latest.txt'
-Check ($log -match 'REMOVED\s+Ann Lee') 'log: a removal is listed'
+Check ($log -match 'DELETED the contact "Ann Lee"') 'log: a delete is listed'
 $dl = & $w.sA.GetText 'logs/latest.txt'; [void](RunA $w)
 Check ((& $w.sA.GetText 'logs/latest.txt') -match 'TEST RUN') 'log: dry-runs are logged and labelled'
 Check (@(Get-ChildItem (Join-Path $w.dirA 'dataB\logs') -Filter '*_LIVE.txt').Count -ge 1) 'log: a dated file is kept per run'
+
+# sender's side of the log: what my colleague will see
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live)
+Check ((& $w.sA.GetText 'logs/latest.txt') -match 'SHARE the contact "Ann Lee" \(new\)') 'log: A''s first publish says the contact is newly shared'
+[void](RunB $w -Live); Round $w; H-Edit 'a' $aId @{ jobTitle = 'Director' }; [void](RunA $w -Live)
+Check ((& $w.sA.GetText 'logs/latest.txt') -match 'EDIT the contact "Ann Lee"' -and (& $w.sA.GetText 'logs/latest.txt') -match 'Job title: was "CFO", now "Director"') 'log: A''s edit is described for the colleague'
+H-Del 'a' $aId; [void](RunA $w)
+Check ((& $w.sA.GetText 'logs/latest.txt') -match 'WOULD DELETE the contact "Ann Lee" for') 'log: a test run says what a delete WOULD do'
+[void](RunA $w -Live)
+Check ((& $w.sA.GetText 'logs/latest.txt') -match '\bDELETE the contact "Ann Lee" for' -and (& $w.sA.GetText 'logs/latest.txt') -notmatch 'WOULD') 'log: a live delete is described for the colleague'
 
 # 5. unshare: both copies kept, link and tag removed on both
 $w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')['_id']

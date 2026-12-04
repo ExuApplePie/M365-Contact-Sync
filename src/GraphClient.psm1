@@ -2,6 +2,8 @@
 # Returns a hashtable of scriptblocks (ListAll, Delta, Get, Create, Patch, Delete, SendMail) so the engine can be tested against a fake.
 # UNVERIFIED against a live tenant until the ZZ-Test end-to-end run (see SPEC.md).
 Set-StrictMode -Version 2.0
+# Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
 $script:Graph       = 'https://graph.microsoft.com/v1.0'
 $script:SyncIdProp  = 'String {b6c1f1a2-7d34-4a58-9e0f-3c2d8a5e1f90} Name ContactSyncId'
@@ -13,6 +15,15 @@ $script:Addresses = @('businessAddress','homeAddress','otherAddress')
 $script:Select = (@('id','createdDateTime','lastModifiedDateTime','birthday') + $script:Scalars + $script:Sets + $script:Addresses) -join ','
 $script:ExpandQ = "`$expand=singleValueExtendedProperties(`$filter=id eq '$($script:SyncIdProp)' or id eq '$($script:PrivateProp)')"
 
+# A connection-level failure (no HTTP answer at all): worth retrying a few times, unlike a real 401/403/404.
+function Test-TransientNetworkError($ErrorRecord) {
+  $ex = $ErrorRecord.Exception
+  $hasResponse = $false; try { $hasResponse = ($null -ne $ex.Response) } catch {}
+  if ($hasResponse) { return $false }
+  $msg = ''; $e = $ex; while ($e) { $msg += ' ' + $e.Message; $e = $e.InnerException }
+  [bool]($msg -match 'underlying connection was closed|unexpected error occurred on a send|forcibly closed|connection reset|could not be established|timed out|timeout|unable to connect|temporary failure|name could not be resolved|No such host|aborted')
+}
+
 function Invoke-GraphRest([string]$Method, [string]$Uri, [scriptblock]$Token, $Body = $null, [hashtable]$Headers = @{}) {
   for ($n = 0; $n -lt 6; $n++) {
     $h = @{ Authorization = "Bearer $(& $Token)" }; foreach ($k in $Headers.Keys) { $h[$k] = $Headers[$k] }
@@ -23,6 +34,9 @@ function Invoke-GraphRest([string]$Method, [string]$Uri, [scriptblock]$Token, $B
       }
       return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $h
     } catch {
+      if ($Method -ne 'POST' -and $n -lt 4 -and (Test-TransientNetworkError $_)) {
+        Write-Host "   (connection hiccup, trying again in $([int][math]::Pow(2, $n + 1))s...)" -ForegroundColor DarkYellow; Start-Sleep -Seconds ([int][math]::Pow(2, $n + 1)); continue
+      }
       $code = 0; try { $code = [int]$_.Exception.Response.StatusCode } catch {}
       if ($code -eq 412) { throw 'PRECONDITION: contact changed since it was read' }
       if ($code -in 429, 503, 504) {
@@ -151,4 +165,4 @@ function New-GraphClient {
   }
 }
 
-Export-ModuleMember -Function New-GraphClient, ConvertFrom-GraphContact, ConvertTo-GraphBody
+Export-ModuleMember -Function New-GraphClient, ConvertFrom-GraphContact, ConvertTo-GraphBody, Test-TransientNetworkError

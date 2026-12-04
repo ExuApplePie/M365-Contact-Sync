@@ -156,5 +156,11 @@ try { [void](& $gm { Get-ContactDelta 'A' '' }) } catch { $threw = $true; $detai
 Check (-not $threw) 'one-page delta without nextLink/deltaLink does not throw' $detailMsg
 Import-Module (Join-Path $PSScriptRoot '..\src\GraphClient.psm1') -Force
 
+# Connection-level failures are retried; real HTTP answers (401/403/404/...) are not
+$tr1 = [Management.Automation.ErrorRecord]::new([Net.WebException]::new('The underlying connection was closed: An unexpected error occurred on a send.'), 'x', 'NotSpecified', $null)
+Check (& (Get-Module GraphClient) { param($e) Test-TransientNetworkError $e } $tr1) 'connection closed on send counts as a transient network error'
+$tr2 = [Management.Automation.ErrorRecord]::new([Exception]::new('Response status code does not indicate success: 403 (Forbidden).'), 'x', 'NotSpecified', $null)
+Check (-not (& (Get-Module GraphClient) { param($e) Test-TransientNetworkError $e } $tr2)) 'a 403 is not retried'
+
 Write-Host "`n$script:pass passed, $script:fail failed (seed $Seed, $Iterations iterations)"
 if ($script:fail) { exit 1 }
