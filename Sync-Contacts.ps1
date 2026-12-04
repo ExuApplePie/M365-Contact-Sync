@@ -24,13 +24,13 @@
 param(
   [string]$Me,                                   # your address: must be the account you sign in with (or set "me" in config.json)
   [string]$Peer,                                 # your colleague's address (or "peer" in config.json)
-  [string]$Config = (Join-Path $PSScriptRoot 'config.json'),   # optional settings file, see config.example.json (git-ignored)
+  [string]$Config,   # optional settings file, see config.example.json (git-ignored)
   # WHERE you and your colleague exchange files. Use ONE of these two:
   [string]$SharePointSite,                       # e.g. https://yourfirm.sharepoint.com/sites/Firm : reads/writes the document library directly via Graph
   [string]$Library = 'Documents',                #   ...which library on that site
   [string]$Folder = 'ContactSync',               #   ...and which folder in it (created if missing)
   [string]$ExchangeDir,                          # alternative: any folder you both can reach (e.g. a OneDrive-synced library)
-  [string]$DataDir = (Join-Path $PSScriptRoot 'data'),   # YOUR private state, backups, logs, conflict report (contains contact data)
+  [string]$DataDir,   # YOUR private state, backups, logs, conflict report (contains contact data)
   [switch]$SitesSelected,                        # narrow SharePoint access: only the one site an admin granted to YOUR app (needs -ClientId, see docs\LOCAL.md)
   [switch]$Live,
   [switch]$Reconcile,
@@ -39,6 +39,8 @@ param(
   [string]$ClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
 )
 $ErrorActionPreference = 'Stop'
+# (Defaults are set here, not in param(): on Windows PowerShell 5.1 $PSScriptRoot is empty in param defaults under -File.)
+if (-not $Config) { $Config = Join-Path $PSScriptRoot 'config.json' }
 # Optional config.json: any setting not given on the command line is read from it. The command line always wins.
 if (Test-Path -LiteralPath $Config) {
   $cfg = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
@@ -52,6 +54,7 @@ if (Test-Path -LiteralPath $Config) {
     if ($pn -eq 'SitesSelected') { $SitesSelected = [bool]$prop.Value } elseif ($pn -eq 'MaxWrites') { $MaxWrites = [int]$prop.Value } else { Set-Variable -Name $pn -Value ([string]$prop.Value) }
   }
 }
+if (-not $DataDir) { $DataDir = Join-Path $PSScriptRoot 'data' }
 if (-not $Me -or -not $Peer) { throw 'Say who you are and who your colleague is: -Me and -Peer, or "me" and "peer" in config.json.' }
 foreach ($m in 'ContactMerge', 'Store', 'DeviceAuth', 'GraphClient', 'SharePointStore', 'SyncEngine', 'PeerEngine') { Import-Module (Join-Path $PSScriptRoot "src\$m.psm1") -Force }
 

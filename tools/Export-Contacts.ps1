@@ -19,14 +19,26 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][string]$Mailbox,
-  [Parameter(Mandatory)][string]$Label,
+  [string]$Mailbox,      # or "me" in config.json
+  [string]$Label,        # defaults to the part of the address before the @
   [string]$Tenant = 'organizations',
   [string]$ClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e',
-  [string]$OutDir = (Join-Path $PSScriptRoot '..\exports'),
+  [string]$OutDir,
   [string[]]$ExtProp = @()
 )
 $ErrorActionPreference = 'Stop'
+# Optional config.json (same file Sync-Contacts.ps1 uses): fills anything not given on the command line.
+$cfgPath = Join-Path $PSScriptRoot '..\config.json'
+if (Test-Path -LiteralPath $cfgPath) {
+  $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
+  foreach ($pair in @(@('me','Mailbox'), @('tenant','Tenant'), @('clientId','ClientId'))) {
+    $v = $cfg.PSObject.Properties[$pair[0]]
+    if ($v -and $v.Value -and -not $PSBoundParameters.ContainsKey($pair[1])) { Set-Variable -Name $pair[1] -Value ([string]$v.Value) }
+  }
+}
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot '..\exports' }
+if (-not $Mailbox) { throw 'Say which mailbox: -Mailbox, or "me" in config.json.' }
+if (-not $Label) { $Label = ($Mailbox -split '@')[0] }
 $Graph = 'https://graph.microsoft.com/v1.0'
 
 # Graph cannot enumerate extended properties; each must be requested by id.
@@ -131,5 +143,5 @@ foreach ($f in $folders) {
   }
 }
 [IO.File]::WriteAllText((Join-Path $out 'contacts.jsonl'), (($lines -join "`n") + "`n"), $utf8)
-Write-Host "$Label: $($folders.Count) folders, $($lines.Count) contacts -> $out" -ForegroundColor Green
+Write-Host "${Label}: $($folders.Count) folders, $($lines.Count) contacts -> $out" -ForegroundColor Green
 Write-Host 'This folder contains personal data. Delete it when you are finished.'

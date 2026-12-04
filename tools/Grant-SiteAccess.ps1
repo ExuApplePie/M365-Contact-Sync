@@ -19,13 +19,23 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][string]$SiteUrl,
+  [string]$SiteUrl,      # or "sharePointSite" in config.json
   [string]$AppId, [string]$AppName = 'contact-sync',
   [ValidateSet('read', 'write')][string]$Role = 'write',     # write is needed: each person publishes a file
   [switch]$List, [switch]$Revoke,
   [string]$Tenant = 'organizations'
 )
 $ErrorActionPreference = 'Stop'
+# Optional config.json (same file Sync-Contacts.ps1 uses): fills anything not given on the command line.
+$cfgPath = Join-Path $PSScriptRoot '..\config.json'
+if (Test-Path -LiteralPath $cfgPath) {
+  $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
+  foreach ($pair in @(@('sharePointSite','SiteUrl'), @('clientId','AppId'), @('tenant','Tenant'))) {
+    $v = $cfg.PSObject.Properties[$pair[0]]
+    if ($v -and $v.Value -and -not $PSBoundParameters.ContainsKey($pair[1])) { Set-Variable -Name $pair[1] -Value ([string]$v.Value) }
+  }
+}
+if (-not $SiteUrl) { throw 'Say which site: -SiteUrl, or "sharePointSite" in config.json.' }
 Import-Module (Join-Path $PSScriptRoot '..\src\DeviceAuth.psm1') -Force
 [void](Connect-Delegated -Tenant $Tenant -Scope 'https://graph.microsoft.com/Sites.FullControl.All offline_access')
 $h = @{ Authorization = "Bearer $(Get-DelegatedAccessToken)" }

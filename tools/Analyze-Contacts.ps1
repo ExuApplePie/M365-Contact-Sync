@@ -8,9 +8,10 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][ValidateCount(2, 2)][string[]]$Labels,
-  [string]$Dir = (Join-Path $PSScriptRoot '..\exports')
+  [string]$Dir
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Dir) { $Dir = Join-Path $PSScriptRoot '..\exports' }
 
 $Compare = 'displayName','givenName','middleName','surname','nickName','title','fileAs','companyName','jobTitle',
   'department','officeLocation','manager','assistantName','spouseName','birthday','emailAddresses','imAddresses',
