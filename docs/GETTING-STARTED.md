@@ -290,3 +290,11 @@ Start with one `ZZ-Test One` contact (with an email address and a company) tagge
 **A duplicate that is not tagged.** On B create a contact with the same email but **without** the `Shared` tag. After syncing it is **not merged and not touched**: it is counted as "possible duplicate" in the summary and listed in the newest file in `data\audit\`. Merge such contacts by hand in Outlook.
 
 **Stop sharing one contact.** Add the Outlook **Private** flag to `ZZ-Test One` on A (or remove the `Shared` tag). After syncing, B keeps its copy but it is no longer linked or tagged.
+
+## Appendix: saved sign-in (sign in once per PC)
+
+After the first sign-in, `Sync-Contacts.ps1` saves the sign-in in `data\auth.cache`, encrypted with Windows' own per-user encryption (DPAPI): only the same Windows user on the same PC can read it, and copying the file to another PC or user is useless. Next runs print "Signed in automatically" and need no code. If the saved sign-in no longer works, it asks for a code again by itself.
+
+- **How long it lasts:** per Microsoft's documentation, this kind of sign-in token stays valid while it is used at least once every 90 days, and each use renews it. So a PC that syncs regularly stays signed in indefinitely. It stops working earlier if the person changes their password, an admin revokes their sessions, or your organisation has a Conditional Access policy that forces re-sign-in (a "sign-in frequency" rule).
+- **Sign out on a PC:** double-click `Sign-Out.cmd` (or delete `data\auth.cache`). Do this if a PC is lost, handed on or retired. An admin can also revoke a person's sessions in Entra.
+- **Safety:** anyone who can use that Windows account can run the sync as that person. Lock the PC when away. The file is in `data\`, which is git-ignored.
