@@ -298,3 +298,11 @@ After the first sign-in, `Sync-Contacts.ps1` saves the sign-in in `data\auth.cac
 - **How long it lasts:** per Microsoft's documentation, this kind of sign-in token stays valid while it is used at least once every 90 days, and each use renews it. So a PC that syncs regularly stays signed in indefinitely. It stops working earlier if the person changes their password, an admin revokes their sessions, or your organisation has a Conditional Access policy that forces re-sign-in (a "sign-in frequency" rule).
 - **Sign out on a PC:** double-click `Sign-Out.cmd` (or delete `data\auth.cache`). Do this if a PC is lost, handed on or retired. An admin can also revoke a person's sessions in Entra.
 - **Safety:** anyone who can use that Windows account can run the sync as that person. Lock the PC when away. The file is in `data\`, which is git-ignored.
+
+## Appendix: the readable log, conflicts and deletes
+
+**Log of every run.** Each sync (test runs too) writes a plain-text log to `data\logs\<date>_<time>_LIVE.txt` (or `_TEST.txt`), and a copy of the newest to `data\logs\latest.txt`. It says, in plain English, what was added, updated (with the old and new value of each field), removed or unshared in **your** contacts, what was published, which conflicts are still open, and which possible duplicates need a person. It contains contact names and values, so keep it private (the `data` folder is git-ignored). The older `data\audit\*.jsonl` files stay as the technical record.
+
+**Conflicts stay open.** A conflict is listed in `data\conflicts\open.md` (and in the log) on every sync, with the date it was first seen, until the two copies actually agree on that field. Dry-runs, an unrelated edit, or a missing or damaged file from your colleague never clear it.
+
+**Deletes.** If you delete a shared contact, your colleague's copy is deleted on their next sync, unless they edited it after receiving your last version (then their edit wins and the contact comes back to you). It goes to their Deleted Items.

@@ -97,6 +97,58 @@ $w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')
 H-Del 'a' $aId; H-Edit 'b' $bId @{ jobTitle = 'Edited' }; Round $w; Round $w
 Check ((Count 'a') -eq 1 -and (Count 'b') -eq 1 -and (Find-By 'a' 'Ann Lee')['jobTitle'] -eq 'Edited') 'edit beats delete'
 
+# 4b. delete right after sharing (A has not run again since B imported): must still reach B, and must not be re-created
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -Live)
+H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live); [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) 'delete by A before A''s second run still reaches B and is not re-created'
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Del 'a' $aId; H-Edit 'b' $bId @{ jobTitle = 'Edited' }; Round $w; Round $w
+Check ((Count 'a') -eq 1 -and (Count 'b') -eq 1) 'edit still beats an early delete'
+$w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Del 'b' $bId; [void](RunB $w -Live); [void](RunA $w -Live); [void](RunB $w -Live); [void](RunA $w -Live)
+Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) 'delete by B reaches A after one run each'
+
+# 4b2. realistic timing: A edits, both sync once, then A deletes and each syncs once: the delete must reach B (A's own base is behind B's copy)
+$w = New-World; $aId = H-Add 'a' (Ann); Round $w
+H-Edit 'a' $aId @{ jobTitle = 'Director' }; [void](RunA $w -Live); [void](RunB $w -Live)
+H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) 'delete after an edit that B has already received reaches B (one run each)'
+$w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'a' $aId @{ jobTitle = 'Director' }; [void](RunA $w -Live); [void](RunB $w -Live)
+H-Edit 'b' $bId @{ companyName = 'Acme' }; H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live); [void](RunA $w -Live)
+Check ((Count 'a') -eq 1 -and (Count 'b') -eq 1) 'edit by B after receiving still beats the delete'
+
+# 4c. an open conflict stays open until both copies agree, through any number of runs, dry-runs and a missing/bad peer file
+$w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'a' $aId @{ jobTitle = 'Partner' }; H-Edit 'b' $bId @{ jobTitle = 'Manager' }
+Round $w; Round $w
+function ConfCount($w) { (@((Get-StoreJson $w.sA 'conflicts/open.json').conflicts).Count) * 10 + @((Get-StoreJson $w.sB 'conflicts/open.json').conflicts).Count }
+Check ((ConfCount $w) -eq 11) 'conflict open on both sides after repeated rounds'
+$first = (Get-StoreJson $w.sA 'conflicts/open.json').conflicts[0].firstSeen
+[void](RunA $w); [void](RunB $w); Check ((ConfCount $w) -eq 11) 'conflict survives dry-runs'
+H-Edit 'a' $aId @{ companyName = 'Acme' }; Round $w
+Check ((ConfCount $w) -eq 11 -and $global:M['b'].items[$bId]['companyName'] -eq 'Acme') 'conflict survives an unrelated edit, and the unrelated edit still syncs'
+& $w.ex.PutText 'snapshot-b@f.com.json' 'garbage'; [void](RunA $w -Live)
+Check ((ConfCount $w) -ge 10) 'conflict survives a damaged peer file'
+[void](RunB $w -Live); [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((ConfCount $w) -eq 11 -and (Get-StoreJson $w.sA 'conflicts/open.json').conflicts[0].firstSeen -eq $first) 'conflict keeps its first-seen time'
+H-Edit 'b' $bId @{ jobTitle = 'Partner' }; Round $w
+Check ((ConfCount $w) -eq 0) 'conflict clears once both copies agree'
+
+# 4d. every run writes a human-readable log
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -Live)
+$log = & $w.sB.GetText 'logs/latest.txt'
+Check ($log -match 'LIVE RUN' -and $log -match 'ADDED\s+Ann Lee' -and $log -match 'CHANGES MADE') 'log: B''s live run lists the added contact'
+$bId = (Find-By 'b' 'Ann Lee')['_id']; Round $w; H-Edit 'a' $aId @{ jobTitle = 'Director' }; [void](RunA $w -Live); [void](RunB $w -Live)
+$log = & $w.sB.GetText 'logs/latest.txt'
+Check ($log -match 'UPDATED\s+Ann Lee' -and $log -match 'Job title: CFO  ->  Director') 'log: an update shows old and new value'
+H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
+$log = & $w.sB.GetText 'logs/latest.txt'
+Check ($log -match 'REMOVED\s+Ann Lee') 'log: a removal is listed'
+$dl = & $w.sA.GetText 'logs/latest.txt'; [void](RunA $w)
+Check ((& $w.sA.GetText 'logs/latest.txt') -match 'TEST RUN') 'log: dry-runs are logged and labelled'
+Check (@(Get-ChildItem (Join-Path $w.dirA 'dataB\logs') -Filter '*_LIVE.txt').Count -ge 1) 'log: a dated file is kept per run'
+
 # 5. unshare: both copies kept, link and tag removed on both
 $w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')['_id']
 H-Edit 'a' $aId @{ categories = @() }; Round $w; Round $w
