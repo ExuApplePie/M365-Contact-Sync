@@ -73,6 +73,7 @@ if ($SharePointSite) {
     $scope = 'https://graph.microsoft.com/Contacts.ReadWrite https://graph.microsoft.com/Sites.Selected offline_access'
   } else { $scope = 'https://graph.microsoft.com/Contacts.ReadWrite https://graph.microsoft.com/Files.ReadWrite.All offline_access' }
 }
+Write-Host ('=== contact-sync: ' + $(if ($Live) { 'LIVE RUN (will change your mailbox if control.json allows)' } else { 'DRY RUN (changes nothing)' }) + ' ===') -ForegroundColor White
 $who = Connect-Delegated -Tenant $Tenant -ClientId $ClientId -Scope $scope
 if ($who.Upn -ne $Me -and $who.Mail -ne $Me) { throw "You signed in as $($who.Upn) but -Me is $Me. Sign in as yourself." }
 $client = New-GraphClient -Token { Get-DelegatedAccessToken } -MailboxA $Me   # single mailbox: yours. The colleague's mailbox is not reachable from here.
@@ -85,6 +86,7 @@ if ($Reconcile) {
   return
 }
 
+Write-Host ">> Connected. Starting the sync for $Me..." -ForegroundColor Cyan
 $result = Invoke-PeerSync -Client $client -Store $store -Exchange $exchange -Me $Me -Peer $Peer -Live:$Live -MaxWrites $MaxWrites
 $result | ConvertTo-Json
 Write-Host ''

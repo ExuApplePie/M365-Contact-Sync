@@ -144,5 +144,17 @@ if ($conv) {
   Check (@($conv['emailAddresses']).Count -eq 1) 'email without address is skipped'
 }
 
+# A one-page Graph answer has no @odata.nextLink (and a delta answer has no nextLink either): paging must not throw under StrictMode
+$gm = Get-Module GraphClient
+& $gm { function script:Invoke-GraphRest { param($m, $u, $t) '{"value":[{"id":"X1","displayName":"Card"}]}' | ConvertFrom-Json }; function script:Get-DefaultFolderId { 'F1' } }
+$cl = & $gm { New-GraphClient -Token { 'tok' } -MailboxA 'a@x.com' }
+$threw = $false; $got = $null
+try { $listed = & $cl.ListAll 'A'; $got = @($listed) } catch { $threw = $true; $detailMsg = $_.Exception.Message }
+Check (-not $threw -and $got.Count -eq 1) 'one-page list has no nextLink and still works' $detailMsg
+$threw = $false
+try { [void](& $gm { Get-ContactDelta 'A' '' }) } catch { $threw = $true; $detailMsg = $_.Exception.Message }
+Check (-not $threw) 'one-page delta without nextLink/deltaLink does not throw' $detailMsg
+Import-Module (Join-Path $PSScriptRoot '..\src\GraphClient.psm1') -Force
+
 Write-Host "`n$script:pass passed, $script:fail failed (seed $Seed, $Iterations iterations)"
 if ($script:fail) { exit 1 }

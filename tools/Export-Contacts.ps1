@@ -64,6 +64,7 @@ function Get-DeviceToken {
     try {
       $t = Invoke-RestMethod -Method Post -Uri "$base/token" -Body @{
         grant_type = 'urn:ietf:params:oauth:grant-type:device_code'; client_id = $ClientId; device_code = $dc.device_code }
+      Write-Host "[OK] Authentication successful. Reading contacts (read-only, nothing will be changed)..." -ForegroundColor Green
       return $t.access_token
     } catch {
       $err = $null
@@ -94,7 +95,7 @@ function Get-AllPages([string]$Uri) {
   while ($Uri) {
     $d = Invoke-GraphGet $Uri
     foreach ($v in $d.value) { $v }
-    $Uri = $d.'@odata.nextLink'
+    $Uri = if ($d.PSObject.Properties['@odata.nextLink']) { $d.'@odata.nextLink' } else { $null }
   }
 }
 

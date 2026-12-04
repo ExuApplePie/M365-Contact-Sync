@@ -103,7 +103,7 @@ function Get-ContactDelta([string]$side, [string]$link) {
   while ($u) {
     $d = Invoke-GraphRest GET $u $script:Ctx.Token
     foreach ($v in $d.value) { if ($v.PSObject.Properties['@removed']) { $removed += $v.id } else { $changed += $v.id } }
-    if ($d.'@odata.deltaLink') { $newLink = $d.'@odata.deltaLink'; $u = $null } else { $u = $d.'@odata.nextLink' }
+    if (Get-Prop $d '@odata.deltaLink') { $newLink = $d.'@odata.deltaLink'; $u = $null } else { $u = Get-Prop $d '@odata.nextLink' }
   }
   @{ Changed = $changed; Removed = $removed; Link = $newLink }
 }
@@ -116,7 +116,7 @@ function New-GraphClient {
     ListAll = { param($side)
       $u = "$script:Graph/users/$($script:Ctx.Upn[$side])/contactFolders/$(Get-DefaultFolderId $side)/contacts`?`$top=100&`$select=$script:Select&$script:ExpandQ"
       $out = New-Object System.Collections.ArrayList
-      while ($u) { $d = Invoke-GraphRest GET $u $script:Ctx.Token; foreach ($g in $d.value) { [void]$out.Add((ConvertFrom-GraphContact $g)) }; $u = $d.'@odata.nextLink' }
+      while ($u) { $d = Invoke-GraphRest GET $u $script:Ctx.Token; foreach ($g in $d.value) { [void]$out.Add((ConvertFrom-GraphContact $g)) }; $u = Get-Prop $d '@odata.nextLink' }
       , $out.ToArray() }
 
     # Returns ids only; full content is read afterwards. $link = previous deltaLink or $null (=> everything). Expired link => full resync.

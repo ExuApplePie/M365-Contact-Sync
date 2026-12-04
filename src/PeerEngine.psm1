@@ -65,7 +65,9 @@ function Invoke-PeerSync {
     if (-not $state.ContainsKey('published') -or $null -eq $state['published']) { $state['published'] = @{ sids = @(); hash = ''; generation = 0; unshared = @{}; deleted = @{} } }
     $pub = $state['published']; if ($null -eq $pub['unshared']) { $pub['unshared'] = @{} }; if (-not $pub.ContainsKey('deleted') -or $null -eq $pub['deleted']) { $pub['deleted'] = @{} }
 
+    Write-Host '>> Reading your contacts from Outlook...' -ForegroundColor Cyan
     $listed = & $Client.ListAll 'A'; $own = @($listed)
+    Write-Host "   Found $($own.Count) contact(s) in your Contacts folder."
     $mine = @{}                                      # sid -> my item
     foreach ($it in $own) {
       $sid = $it['_syncId']; if (-not $sid) { continue }
@@ -75,8 +77,9 @@ function Invoke-PeerSync {
 
     # ---- peer snapshot (never trusted blindly)
     $peerSnap = $null
+    Write-Host ">> Reading $Peer's shared file from the exchange location..." -ForegroundColor Cyan
     $text = & $Exchange.GetText "snapshot-$Peer.json"
-    if (-not $text) { Add-PAudit @{ action = 'peer-snapshot-missing' } }
+    if (-not $text) { Add-PAudit @{ action = 'peer-snapshot-missing' }; Write-Host '   No file from your colleague yet (they have not published).' }
     else {
       try { $peerSnap = Read-Snapshot $text $Peer; $summary.PeerGeneration = $peerSnap.Generation }
       catch { Add-PAudit @{ action = "peer-snapshot-REJECTED:$($_.Exception.Message)" }; $summary.Status = 'peer-snapshot-invalid' }
@@ -104,6 +107,7 @@ function Invoke-PeerSync {
     foreach ($k in $state.pairs.Keys) { $sids[$k] = $true }
     if ($peerSnap) { foreach ($k in $peerSnap.Contacts.Keys) { if (-not $review.ContainsKey($k)) { $sids[$k] = $true } } }
 
+    Write-Host '>> Working out what needs to change in YOUR mailbox...' -ForegroundColor Cyan
     # ---- plan (my mailbox only)
     $plans = @()
     foreach ($sid in @($sids.Keys)) {
@@ -136,6 +140,7 @@ function Invoke-PeerSync {
       Add-PAudit @{ action = 'ABORT:write-cap-exceeded'; planned = $summary.Planned; cap = $MaxWrites }; $summary.Status = 'aborted-write-cap'; return $summary
     }
 
+    Write-Host "   $($summary.Planned) change(s) planned for your mailbox."
     # ---- backup: always before live writes; in dry-run at most every 12h
     $lastB = Get-StoreJson $Store 'backups/last.json'
     $needBackup = if ($dry) { (-not $lastB) -or (((Get-Date).ToUniversalTime() - [datetime]::Parse($lastB['ts']).ToUniversalTime()).TotalHours -ge 12) } else { $summary.Planned -gt 0 }
@@ -203,7 +208,8 @@ function Invoke-PeerSync {
       foreach ($c in $open) { $md += "`n- **$($c.name)** field ``$($c.field)``: mine = $($c.mine | ConvertTo-Json -Compress) vs theirs = $($c.theirs | ConvertTo-Json -Compress)" }
       & $Store.PutText 'conflicts/open.md' $md
 
-      # ---- publish my snapshot (only if the run was healthy)
+      Write-Host '>> Publishing your shared contacts for your colleague...' -ForegroundColor Cyan
+    # ---- publish my snapshot (only if the run was healthy)
       if ($summary.Status -in 'ok', 'peer-snapshot-invalid') {
         $finalList = & $Client.ListAll 'A'
         $contacts = @{}
