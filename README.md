@@ -47,9 +47,10 @@ Assumptions to confirm on the first live contact with Graph: default-folder look
 | Path | Purpose |
 |---|---|
 | `src/` | Modules: merge logic, storage, Graph client, engine |
-| `Sync-Contacts.ps1` | Run the sync by hand from your PC (publish + import, own mailbox only) |
+| `Sync-Contacts.ps1` | Run the sync by hand from your PC (publish + import, own mailbox only). Settings come from `config.json` (copy `config.example.json`; git-ignored) |
+| `Run-Sync.cmd` | Double-click launcher for the above (dry-run by default; pass `-Live` from a command prompt to go live) |
 | `runbook/` | Superseded Azure/central-mode entry points (reference only) |
-| `tools/` | `Export-Contacts.ps1`, `Analyze-Contacts.ps1` (first look at your data), `Build-Runbook.ps1` (bundles for Azure) |
+| `tools/` | `Export-Contacts.ps1`, `Analyze-Contacts.ps1` (first look at your data), `Grant-SiteAccess.ps1` (admin: give the app one site; list-only unless `-Grant`), `Build-Runbook.ps1` (bundles for Azure) |
 | `tests/` | `Run-Tests.ps1` (merge properties and Power Automate replays), `Peer.Tests.ps1` (the real engine), `SharePoint.Tests.ps1`, `Engine.Tests.ps1` (superseded engine) |
 | `docs/` | [LOCAL](docs/LOCAL.md) (run by hand, start here), [SETUP](docs/SETUP.md) (optional Azure schedule), [USER-GUIDE](docs/USER-GUIDE.md) (for both of you), [OPERATIONS](docs/OPERATIONS.md) (running it), [WHY](docs/WHY.md), [SPEC](SPEC.md) |
 
@@ -67,10 +68,15 @@ Both must end with `0 failed`. If scripts are blocked: `powershell -ExecutionPol
 
 ## Next steps, in order
 
-1. Each of you runs `tools\Export-Contacts.ps1`; one of you runs `tools\Analyze-Contacts.ps1` ([docs/SETUP.md, step 0](docs/SETUP.md)). Review duplicates and conflicts **before** turning anything on.
-2. Pick a SharePoint site only you two can open ([docs/LOCAL.md](docs/LOCAL.md)); no folder to create or sync.
-3. Write and run the end-to-end `ZZ-Test` check for the peer model (still to do; it will need each of you to sign in once).
-4. One week of dry-run, both of you sign off ([OPERATIONS](docs/OPERATIONS.md)).
-5. Go live, then complete the client checklist in the user guide.
+Full commands are in [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
+
+1. **Admin, once:** register the Entra app and grant it one SharePoint site (Parts 2 and 3).
+2. **Each PC:** get the code, copy `config.example.json` to `config.json` and fill it in (your address, your colleague's, the site, client id, tenant id).
+3. **Optional:** read-only export and analysis of your contacts (Part 4).
+4. **Each PC:** double-click `Run-Sync.cmd` for a dry-run (Part 5). It changes nothing.
+5. Tag a throwaway `ZZ-Test` contact `Shared` and try a live run (Part 6).
+6. One week of dry-run, both of you sign off, then go live and complete the client checklist (Parts 7 to 9).
+
+Still to do: an end-to-end `ZZ-Test` script for the peer model, and a restore-from-backup script.
 
 Out of scope for now: exports to other systems. Fields are kept structured (separate first/last name, company, one phone per field, structured addresses) so a later one-way export is trivial.

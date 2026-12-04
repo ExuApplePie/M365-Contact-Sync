@@ -118,15 +118,15 @@ Dry-run is the default: it shows what **would** happen to **your own** mailbox, 
 
 Tag one or two harmless test contacts first (see Part 6 below for how), or just run it on your real data to see the plan:
 
-```powershell
-.\Sync-Contacts.ps1 -Me you@yourfirm.com -Peer partner@yourfirm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm -SitesSelected -ClientId <client id>
-```
+First fill in your `config.json` (copy `config.example.json`, see the Appendix at the end): your address, your colleague's, the site, client id and tenant id. Then **double-click `Run-Sync.cmd`** (or run `.\Sync-Contacts.ps1` in PowerShell). That is the whole of Part 5. Colleague: same file with `me` and `peer` swapped.
 
-(Colleague: swap `-Me` and `-Peer`.) Sign in as yourself when prompted. The first run creates a `data` folder next to the script with `control.json` set to dry-run.
+Sign in as yourself when prompted. The first run creates a `data` folder next to the script with `control.json` set to dry-run.
 
 Read `data\reports\dry-run-latest.json`: `wouldWriteToMyMailbox` lists what it would create, patch or delete in **your** mailbox; `wouldConflict` lists conflicts; `needsReview` counts contacts needing a human decision.
 
-*Using the broader default instead of your own app:* leave out `-SitesSelected -ClientId <client id>`.
+*Without a config file* you can pass everything on the command line instead: `.\Sync-Contacts.ps1 -Me you@yourfirm.com -Peer partner@yourfirm.com -SharePointSite <site url> -SitesSelected -ClientId <client id> -Tenant <tenant id>`.
+
+*Using the broader default instead of your own app:* leave out `sitesSelected` and `clientId` (or `-SitesSelected -ClientId`).
 
 **If the run errors:** the message will say what failed (sign-in, mailbox, SharePoint site or library). Send me the exact text.
 
@@ -165,10 +165,10 @@ Run the Part 5 command once or twice a day (each of you). Read `data\reports\dry
    { "enabled": true, "dryRun": false }
    ```
 
-   then runs the same command as Part 5 with **`-Live`** added:
+   then runs the same thing as Part 5 with **`-Live`** added (double-click `Run-Sync.cmd` is not enough; run it from PowerShell, or from a Command Prompt as `Run-Sync.cmd -Live`):
 
    ```powershell
-   .\Sync-Contacts.ps1 -Me you@yourfirm.com -Peer partner@yourfirm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm -SitesSelected -ClientId <client id> -Live
+   .\Sync-Contacts.ps1 -Live
    ```
 
    It backs up your mailbox (`data\backups\`), applies any changes to **your** mailbox, and publishes your shared contacts to the SharePoint folder `ContactSync` (the tool creates it).
