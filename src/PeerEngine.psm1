@@ -4,9 +4,9 @@
 # The client passed in is single-mailbox, so this code CANNOT write to anyone else's mailbox. The other person's snapshot is the
 # "virtual other side" of the same three-way merge used elsewhere (ContactMerge.psm1), against MY stored base for each pair.
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'ContactMerge.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'Store.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'SyncEngine.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'ContactMerge.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Store.psm1')
+Import-Module (Join-Path $PSScriptRoot 'SyncEngine.psm1')
 
 function Get-Sha256([string]$Text) { $sha = [Security.Cryptography.SHA256]::Create(); ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))) -replace '-', '').ToLower() }
 function Add-PAudit($Entry) { $Entry['ts'] = (Get-Date).ToUniversalTime().ToString('o'); $Entry['run'] = $script:PRun; [void]$script:PAudit.Add($Entry) }

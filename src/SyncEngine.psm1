@@ -2,8 +2,8 @@
 # Pure decisions come from ContactMerge.psm1; this module does: gating, backup, change detection, planning, safe execution, state, logs.
 # PowerShell variables are case-insensitive: sides are 'A'/'B' strings and per-side variables get distinct names ($curA / $curB are NOT used; use $cur['A']).
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'ContactMerge.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot 'Store.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'ContactMerge.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Store.psm1')
 
 function Get-Other([string]$Side) { if ($Side -eq 'A') { 'B' } else { 'A' } }
 function Get-Hash([string]$Text) { $sha = [Security.Cryptography.SHA256]::Create(); ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))) -replace '-', '').Substring(0, 12).ToLower() }
