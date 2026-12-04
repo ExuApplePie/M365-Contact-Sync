@@ -116,7 +116,8 @@ function New-GraphClient {
     ListAll = { param($side)
       $u = "$script:Graph/users/$($script:Ctx.Upn[$side])/contactFolders/$(Get-DefaultFolderId $side)/contacts`?`$top=100&`$select=$script:Select&$script:ExpandQ"
       $out = New-Object System.Collections.ArrayList
-      while ($u) { $d = Invoke-GraphRest GET $u $script:Ctx.Token; foreach ($g in $d.value) { [void]$out.Add((ConvertFrom-GraphContact $g)) }; $u = Get-Prop $d '@odata.nextLink' }
+      while ($u) { $d = Invoke-GraphRest GET $u $script:Ctx.Token; foreach ($g in $d.value) { [void]$out.Add((ConvertFrom-GraphContact $g)) }; Write-Progress -Activity 'Reading your contacts from Outlook' -Status "$($out.Count) read so far"; $u = Get-Prop $d '@odata.nextLink' }
+      Write-Progress -Activity 'Reading your contacts from Outlook' -Completed
       , $out.ToArray() }
 
     # Returns ids only; full content is read afterwards. $link = previous deltaLink or $null (=> everything). Expired link => full resync.

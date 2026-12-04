@@ -10,8 +10,21 @@ function Connect-Delegated {
   )
   $base = "https://login.microsoftonline.com/$Tenant/oauth2/v2.0"
   $dc = Invoke-RestMethod -Method Post -Uri "$base/devicecode" -Body @{ client_id = $ClientId; scope = $Scope }
-  Write-Host "`n>> SIGN IN REQUIRED. Waiting for you to sign in in the browser..." -ForegroundColor Cyan
-  Write-Host $dc.message -ForegroundColor Yellow
+  $url = if ($dc.PSObject.Properties['verification_uri']) { [string]$dc.verification_uri } else { 'https://microsoft.com/devicelogin' }
+  $copied = $false
+  try { Set-Clipboard -Value ([string]$dc.user_code); $copied = $true } catch {}
+  Write-Host ''
+  Write-Host '  ==================================================================' -ForegroundColor Yellow
+  Write-Host '   SIGN IN TO MICROSOFT 365' -ForegroundColor Yellow
+  Write-Host '  ==================================================================' -ForegroundColor Yellow
+  Write-Host "   1. A web page is opening. (If not, go to: $url)"
+  Write-Host "   2. Type this code:   $($dc.user_code)" -ForegroundColor White
+  if ($copied) { Write-Host '      (It is already copied: just press Ctrl+V on the page.)' -ForegroundColor Green }
+  Write-Host '   3. Sign in with your own work account and click Continue/Yes.'
+  Write-Host '   Then come back to this window. It carries on by itself.'
+  Write-Host '  ==================================================================' -ForegroundColor Yellow
+  try { Start-Process $url } catch {}
+  Write-Host '   Waiting for you to sign in...' -ForegroundColor Cyan
   $deadline = (Get-Date).AddSeconds($dc.expires_in)
   while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds ([int]$dc.interval)

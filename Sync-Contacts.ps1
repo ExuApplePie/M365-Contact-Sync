@@ -33,6 +33,8 @@ param(
   [string]$DataDir,   # YOUR private state, backups, logs, conflict report (contains contact data)
   [switch]$SitesSelected,                        # narrow SharePoint access: only the one site an admin granted to YOUR app (needs -ClientId, see docs\LOCAL.md)
   [switch]$Live,
+  [switch]$DisarmLive,                           # switch live runs off again
+  [switch]$ArmLive,                              # one-time: allow live runs on this PC (sets dryRun=false in control.json), then exit
   [switch]$Reconcile,
   [int]$MaxWrites = 50,
   [string]$Tenant = 'organizations',
@@ -66,6 +68,19 @@ if (-not (& $store.GetText 'control.json')) {
   Write-Host "Created $DataDir\control.json (dry-run). Change dryRun to false only when you are ready to go live." -ForegroundColor Cyan
 }
 
+if ($ArmLive) {
+  Write-Host ''
+  Write-Host 'This allows contact-sync to CHANGE your Outlook contacts and to publish your shared contacts.' -ForegroundColor Yellow
+  Write-Host 'Only do this once a dry-run looked right. You can switch it off again by running Turn-Off-Live.cmd.' -ForegroundColor Yellow
+  $ans = Read-Host 'Type YES to allow live runs'
+  if ($ans -ceq 'YES') { Set-StoreJson $store 'control.json' @{ enabled = $true; dryRun = $false }; Write-Host 'Live runs are now allowed on this PC. Use Sync-Now.cmd to sync.' -ForegroundColor Green }
+  else { Write-Host 'Nothing changed.' }
+  return
+}
+if ($DisarmLive) {
+  Set-StoreJson $store 'control.json' @{ enabled = $true; dryRun = $true }; Write-Host 'Live runs are switched OFF. Sync-Now.cmd will only do a dry-run.' -ForegroundColor Green; return
+}
+
 $scope = 'https://graph.microsoft.com/Contacts.ReadWrite offline_access'
 if ($SharePointSite) {
   if ($SitesSelected) {
@@ -88,7 +103,7 @@ if ($Reconcile) {
 
 Write-Host ">> Connected. Starting the sync for $Me..." -ForegroundColor Cyan
 $result = Invoke-PeerSync -Client $client -Store $store -Exchange $exchange -Me $Me -Peer $Peer -Live:$Live -MaxWrites $MaxWrites
-$result | ConvertTo-Json
+& $store.PutText 'last-run.json' ($result | ConvertTo-Json -Depth 6)   # technical details, for troubleshooting
 Write-Host ''
 switch ($result.Status) {
   'disabled'                { Write-Host 'Sync is switched OFF in control.json.' -ForegroundColor Yellow }
@@ -102,3 +117,20 @@ if ($result.Mode -eq 'dry-run') { Write-Host "DRY RUN: nothing was changed or pu
 if ($result.Published) { Write-Host 'Published your shared contacts for your colleague.' -ForegroundColor Green }
 if ($result.Conflicts -gt 0) { Write-Host "$($result.Conflicts) conflict(s): see $DataDir\conflicts\open.md" -ForegroundColor Yellow }
 if ($result.Review -gt 0) { Write-Host "$($result.Review) contact(s) need a human decision (possible duplicates): see the newest audit file." -ForegroundColor Yellow }
+
+# ---- plain-English summary
+Write-Host ''
+Write-Host '  ------------------------------------------------------------' -ForegroundColor Cyan
+if ($result.Status -in 'ok', 'errors') {
+  if ($result.Mode -eq 'dry-run') {
+    Write-Host '   TEST RUN FINISHED. Nothing in Outlook or SharePoint was changed.' -ForegroundColor Green
+    Write-Host "   $($result.Planned) change(s) would be made to your contacts if this were a live run."
+  } else {
+    Write-Host '   SYNC FINISHED.' -ForegroundColor Green
+    Write-Host "   $($result.Writes) change(s) made to your contacts."
+    if ($result.Published) { Write-Host '   Your shared contacts were published for your colleague.' }
+  }
+  if ($result.Conflicts -gt 0) { Write-Host "   $($result.Conflicts) contact(s) were edited on both sides: see $DataDir\conflicts\open.md" -ForegroundColor Yellow }
+  if ($result.Review -gt 0) { Write-Host "   $($result.Review) possible duplicate(s) need a person to look at them." -ForegroundColor Yellow }
+}
+Write-Host '  ------------------------------------------------------------' -ForegroundColor Cyan

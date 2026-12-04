@@ -257,3 +257,36 @@ Instead of typing the long command each time, copy `config.example.json` to `con
 `config.json` is git-ignored, so the addresses, client ID and tenant ID never go to the public repo. None of them is a password (this tool has no secret), but do not commit them anyway. Share the filled-in file with your colleague over Teams, changing `me` and `peer` for their copy.
 
 `tools\Export-Contacts.ps1` and `tools\Grant-SiteAccess.ps1` read the same `config.json`: `me` (the mailbox to export), `sharePointSite`, `clientId` (the app to grant) and `tenant`. With the file filled in, `.\tools\Export-Contacts.ps1` and `.\tools\Grant-SiteAccess.ps1` need no parameters. Granting needs the explicit `-Grant` switch; by default `Grant-SiteAccess.ps1` only lists who has access.
+
+---
+
+## Appendix: easy mode for non-technical users (double-click files)
+
+All three work even when PowerShell scripts are blocked on the PC, because they start PowerShell with the policy bypassed for that one run:
+
+| Double-click | What it does |
+|---|---|
+| `Run-Sync.cmd` | **Test run.** Shows what would happen. Changes nothing. |
+| `Turn-On-Live.cmd` | **Once per PC**, after a test run looked right. Asks you to type `YES`. Allows real changes. |
+| `Sync-Now.cmd` | **The daily one.** Syncs for real (if Turn-On-Live was done; otherwise it is only a test run). |
+| `Turn-Off-Live.cmd` | Switches real changes off again. |
+
+When sign-in is needed, the window shows a box with the code, copies the code to the clipboard and opens the Microsoft page for you: the user pastes the code, signs in, and goes back to the window. Progress bars show while it reads and updates contacts, and a plain-English summary prints at the end. Technical details go to `data\last-run.json`.
+
+## Appendix: how to test conflicts, duplicates and deletes (use ZZ-Test contacts only)
+
+Start with one `ZZ-Test One` contact (with an email address and a company) tagged `Shared` on PC A. Run the sync on A, then on B, then once more on each, so both have it and both have recorded it as "in sync".
+
+**Merge with no conflict (should just work).** On A change the **Company**. On B change the **Job title** (a different field). Do not sync in between. Sync A, then B, then A again. Both should end up with both changes, and no conflict is reported.
+
+**A real conflict.** On A set **Job title** to `Alpha`. On B set **Job title** to `Beta`. Do not sync in between. Sync A, then B, then A. The tool never overwrites: each person keeps their own value, and `data\conflicts\open.md` on both PCs lists the contact, the field and both values. Resolve it by editing one side so both match; the entry disappears on the next sync.
+
+**Edit beats delete.** On A delete `ZZ-Test One`. On B edit it (any field). Sync A, then B, then A. The edited version should win and come back to A.
+
+**A plain delete.** Delete `ZZ-Test One` on A only, sync A then B then A. It goes to Deleted Items on B too.
+
+**A duplicate that is already tagged.** Before the first sync, on B create `ZZ-Test One` yourself with the **same email** and tag it `Shared`. Sync A, then B. The two are recognised as the same person and **linked, not duplicated**.
+
+**A duplicate that is not tagged.** On B create a contact with the same email but **without** the `Shared` tag. After syncing it is **not merged and not touched**: it is counted as "possible duplicate" in the summary and listed in the newest file in `data\audit\`. Merge such contacts by hand in Outlook.
+
+**Stop sharing one contact.** Add the Outlook **Private** flag to `ZZ-Test One` on A (or remove the `Shared` tag). After syncing, B keeps its copy but it is no longer linked or tagged.

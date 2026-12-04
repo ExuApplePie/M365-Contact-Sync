@@ -48,7 +48,7 @@ Assumptions to confirm on the first live contact with Graph: default-folder look
 |---|---|
 | `src/` | Modules: merge logic, storage, Graph client, engine |
 | `Sync-Contacts.ps1` | Run the sync by hand from your PC (publish + import, own mailbox only). Settings come from `config.json` (copy `config.example.json`; git-ignored) |
-| `Run-Sync.cmd` | Double-click launcher for the above (dry-run by default; pass `-Live` from a command prompt to go live) |
+| `Run-Sync.cmd`, `Turn-On-Live.cmd`, `Sync-Now.cmd`, `Turn-Off-Live.cmd` | Double-click launchers for non-technical users: test run, allow real changes once, daily sync, switch real changes off (see the easy-mode appendix in GETTING-STARTED) |
 | `runbook/` | Superseded Azure/central-mode entry points (reference only) |
 | `tools/` | `Export-Contacts.ps1`, `Analyze-Contacts.ps1` (first look at your data), `Grant-SiteAccess.ps1` (admin: give the app one site; list-only unless `-Grant`), `Build-Runbook.ps1` (bundles for Azure) |
 | `tests/` | `Run-Tests.ps1` (merge properties and Power Automate replays), `Peer.Tests.ps1` (the real engine), `SharePoint.Tests.ps1`, `Engine.Tests.ps1` (superseded engine) |

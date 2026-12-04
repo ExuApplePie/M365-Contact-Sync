@@ -151,7 +151,9 @@ function Invoke-PeerSync {
     }
 
     # ---- execute
+    $pi = 0; $ptotal = @($plans).Count
     foreach ($plan in $plans) {
+      $pi++; if ($ptotal -gt 0) { Write-Progress -Activity $(if ($dry) { 'Checking what would change (nothing is being changed)' } else { 'Updating your contacts' }) -Status "$pi of $ptotal" -PercentComplete ([int](100 * $pi / $ptotal)) }
       $sid = $plan.Sid; $written = $null; $failed = $false
       for ($attempt = 0; $attempt -lt 3; $attempt++) {
         try {
@@ -192,6 +194,7 @@ function Invoke-PeerSync {
       }
       $state.pairs[$sid] = $entry
     }
+    Write-Progress -Activity 'Updating your contacts' -Completed
     if ($dry) {
       $kinds = @{}; foreach ($plan in $plans) { foreach ($op in $plan.Ops) { $kinds[$op.Kind] = 1 + [int]$kinds[$op.Kind] } }
       $wc = @(); foreach ($plan in $plans) { foreach ($f in $plan.Result.Conflicts) { $wc += , @{ name = $(if ($plan.Cur['A']) { $plan.Cur['A']['displayName'] } else { $plan.Cur['B']['displayName'] }); field = $f } } }
