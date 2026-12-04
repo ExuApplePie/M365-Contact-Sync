@@ -36,7 +36,7 @@ function Get-Canon($f, $c) {
     '^(business|home)Phones$' { $v = (@($v | ForEach-Object { NormPhone $_ } | Where-Object { $_ } | Sort-Object) -join '|') }
     '^mobilePhone$'         { $v = NormPhone $v }
     '^imAddresses$'         { $v = (@($v | ForEach-Object { ([string]$_).Trim().ToLower() } | Sort-Object) -join '|') }
-    'Address$'              { if ($v) { $v = ((@('street','city','state','postalCode','countryOrRegion') | ForEach-Object { ([string]$v.$_).Trim().ToLower() }) -join ' ').Trim() } else { $v = '' } }
+    'Address$'              { if ($v) { $v = ((@('street','city','state','postalCode','countryOrRegion') | ForEach-Object { ([string]$(if ($v.PSObject.Properties[$_]) { $v.$_ })).Trim().ToLower() }) -join ' ').Trim() } else { $v = '' } }
     '^birthday$'            { $v = ([string]$v); if ($v.Length -gt 10) { $v = $v.Substring(0, 10) } }
     default                 { $v = ([regex]::Replace([string]$v, '\s+', ' ')).Trim().ToLower() }
   }

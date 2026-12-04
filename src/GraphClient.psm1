@@ -35,21 +35,24 @@ function Invoke-GraphRest([string]$Method, [string]$Uri, [scriptblock]$Token, $B
   throw "Graph throttled too long: $Method $Uri"
 }
 
+# Graph leaves out properties that are empty, and StrictMode throws on a missing property: read them safely.
+function Get-Prop($o, [string]$name) { if ($null -ne $o -and $o.PSObject.Properties[$name]) { $o.$name } else { $null } }
+
 function ConvertFrom-GraphContact($g) {
-  $c = @{ _id = $g.id; _etag = $g.'@odata.etag'; _created = [string]$g.createdDateTime; _modified = [string]$g.lastModifiedDateTime
+  $c = @{ _id = (Get-Prop $g 'id'); _etag = (Get-Prop $g '@odata.etag'); _created = [string](Get-Prop $g 'createdDateTime'); _modified = [string](Get-Prop $g 'lastModifiedDateTime')
           _syncId = ''; _private = $false; _raw = $g; _emailNames = @{} }
   foreach ($f in $script:Scalars) { $c[$f] = if ($g.PSObject.Properties[$f] -and $null -ne $g.$f) { [string]$g.$f } else { '' } }
   $c['birthday'] = if ($g.PSObject.Properties['birthday'] -and $g.birthday) { ([string]$g.birthday).Substring(0, 10) } else { '' }
   foreach ($f in $script:Sets) {
     $v = if ($g.PSObject.Properties[$f]) { @($g.$f) } else { @() }
     if ($f -eq 'emailAddresses') {
-      $c[$f] = @($v | Where-Object { $_ -and $_.address } | ForEach-Object { $c['_emailNames'][$_.address.ToLowerInvariant()] = [string]$_.name; [string]$_.address })
+      $c[$f] = @($v | Where-Object { $_ -and (Get-Prop $_ 'address') } | ForEach-Object { $c['_emailNames'][([string]$_.address).ToLowerInvariant()] = [string](Get-Prop $_ 'name'); [string]$_.address })
     } else { $c[$f] = @($v | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
   }
   foreach ($f in $script:Addresses) {
     $a = if ($g.PSObject.Properties[$f]) { $g.$f } else { $null }
-    $c[$f] = if ($a -and ($a.street -or $a.city -or $a.state -or $a.postalCode -or $a.countryOrRegion)) {
-      ([ordered]@{ street = [string]$a.street; city = [string]$a.city; state = [string]$a.state; postalCode = [string]$a.postalCode; countryOrRegion = [string]$a.countryOrRegion } | ConvertTo-Json -Compress) } else { '' }
+    $parts = [ordered]@{}; foreach ($k in 'street', 'city', 'state', 'postalCode', 'countryOrRegion') { $parts[$k] = [string](Get-Prop $a $k) }
+    $c[$f] = if (@($parts.Values | Where-Object { $_ }).Count) { ($parts | ConvertTo-Json -Compress) } else { '' }
   }
   if ($g.PSObject.Properties['singleValueExtendedProperties']) {
     foreach ($e in @($g.singleValueExtendedProperties)) {

@@ -132,5 +132,17 @@ Check ($m.Actions.Count -eq 0 -and $null -eq $m.B) 'private contact never shared
 $m = Invoke-SyncPair $c0 $p (Copy-Contact $c0)
 Check ($m.Unlinked) 'tagged contact later marked private => unshared'
 
+# Graph omits empty properties: a partial address / email entry must not throw under StrictMode
+Import-Module (Join-Path $PSScriptRoot '..\src\GraphClient.psm1') -Force
+$g = '{"id":"X1","displayName":"Card","homeAddress":{"city":"Leeds"},"businessAddress":{},"emailAddresses":[{"address":"a@x.com"},{"name":"no address"}],"categories":["Shared"]}' | ConvertFrom-Json
+$conv = $null; $threw = $false
+try { $conv = ConvertFrom-GraphContact $g } catch { $threw = $true; $detailMsg = $_.Exception.Message }
+Check (-not $threw) 'partial Graph contact converts without error' $detailMsg
+if ($conv) {
+  Check ((($conv['homeAddress'] | ConvertFrom-Json).city) -eq 'Leeds' -and (($conv['homeAddress'] | ConvertFrom-Json).street) -eq '') 'partial address keeps city, blank street'
+  Check ($conv['businessAddress'] -eq '') 'empty address object gives empty value'
+  Check (@($conv['emailAddresses']).Count -eq 1) 'email without address is skipped'
+}
+
 Write-Host "`n$script:pass passed, $script:fail failed (seed $Seed, $Iterations iterations)"
 if ($script:fail) { exit 1 }
