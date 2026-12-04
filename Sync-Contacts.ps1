@@ -1,0 +1,84 @@
+<#
+.SYNOPSIS
+  Sync shared contacts with your colleague WITHOUT ever touching their mailbox. Each of you runs this on your own PC.
+  No Azure, no server, no installs: stock Windows PowerShell 5.1.
+
+.DESCRIPTION
+  A run does two things, both to YOUR mailbox only:
+    1. publishes your "Shared" contacts to  <ExchangeDir>\snapshot-<you>.json   (you are the only writer of that file)
+    2. imports your colleague's            <ExchangeDir>\snapshot-<them>.json   into YOUR default Contacts folder
+  The exchange location is a SharePoint document library (-SharePointSite: the tool reads/writes it directly, nothing to sync)
+  or any shared folder (-ExchangeDir), for example a OneDrive-synced library
+  (see docs\LOCAL.md). You sign in as yourself; you never need any permission on their mailbox.
+
+  DEFAULT IS A DRY RUN: shows what it would do, changes nothing, publishes nothing.
+  Real changes need BOTH  -Live  here AND  "dryRun": false  in <DataDir>\control.json.
+  Off switch: "enabled": false in <DataDir>\control.json.
+
+.EXAMPLE
+  .\Sync-Contacts.ps1 -Me me@firm.com -Peer partner@firm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm          # dry run
+  .\Sync-Contacts.ps1 -Me me@firm.com -Peer partner@firm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm -Live    # real
+  .\Sync-Contacts.ps1 -Me me@firm.com -Peer partner@firm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm -Reconcile
+#>
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory)][string]$Me,             # your address: must be the account you sign in with
+  [Parameter(Mandatory)][string]$Peer,           # your colleague's address
+  # WHERE you and your colleague exchange files. Use ONE of these two:
+  [string]$SharePointSite,                       # e.g. https://yourfirm.sharepoint.com/sites/Firm : reads/writes the document library directly via Graph
+  [string]$Library = 'Documents',                #   ...which library on that site
+  [string]$Folder = 'ContactSync',               #   ...and which folder in it (created if missing)
+  [string]$ExchangeDir,                          # alternative: any folder you both can reach (e.g. a OneDrive-synced library)
+  [string]$DataDir = (Join-Path $PSScriptRoot 'data'),   # YOUR private state, backups, logs, conflict report (contains contact data)
+  [switch]$SitesSelected,                        # narrow SharePoint access: only the one site an admin granted to YOUR app (needs -ClientId, see docs\LOCAL.md)
+  [switch]$Live,
+  [switch]$Reconcile,
+  [int]$MaxWrites = 50,
+  [string]$Tenant = 'organizations',
+  [string]$ClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
+)
+$ErrorActionPreference = 'Stop'
+foreach ($m in 'ContactMerge', 'Store', 'DeviceAuth', 'GraphClient', 'SharePointStore', 'SyncEngine', 'PeerEngine') { Import-Module (Join-Path $PSScriptRoot "src\$m.psm1") -Force }
+
+$store = New-FileStore $DataDir
+if ($SharePointSite -and $ExchangeDir) { throw 'Use either -SharePointSite or -ExchangeDir, not both.' }
+if (-not $SharePointSite -and -not $ExchangeDir) { throw 'Say where to exchange files: -SharePointSite <site url> (recommended) or -ExchangeDir <folder>.' }
+if (-not (& $store.GetText 'control.json')) {
+  Set-StoreJson $store 'control.json' @{ enabled = $true; dryRun = $true }
+  Write-Host "Created $DataDir\control.json (dry-run). Change dryRun to false only when you are ready to go live." -ForegroundColor Cyan
+}
+
+$scope = 'https://graph.microsoft.com/Contacts.ReadWrite offline_access'
+if ($SharePointSite) {
+  if ($SitesSelected) {
+    if ($ClientId -eq '14d82eec-204b-4c2f-b7e8-296a70dab67e') { throw '-SitesSelected needs your own app registration: pass its -ClientId (see docs\LOCAL.md, "Narrow access").' }
+    $scope = 'https://graph.microsoft.com/Contacts.ReadWrite https://graph.microsoft.com/Sites.Selected offline_access'
+  } else { $scope = 'https://graph.microsoft.com/Contacts.ReadWrite https://graph.microsoft.com/Files.ReadWrite.All offline_access' }
+}
+$who = Connect-Delegated -Tenant $Tenant -ClientId $ClientId -Scope $scope
+if ($who.Upn -ne $Me -and $who.Mail -ne $Me) { throw "You signed in as $($who.Upn) but -Me is $Me. Sign in as yourself." }
+$client = New-GraphClient -Token { Get-DelegatedAccessToken } -MailboxA $Me   # single mailbox: yours. The colleague's mailbox is not reachable from here.
+$exchange = if ($SharePointSite) { New-SharePointStore -SiteUrl $SharePointSite -Library $Library -Folder $Folder -Token { Get-DelegatedAccessToken } } else { New-FileStore $ExchangeDir }
+
+if ($Reconcile) {
+  $rep = Get-PeerReconciliation -Client $client -Exchange $exchange -Peer $Peer -Store $store
+  $rep | ConvertTo-Json -Depth 6
+  if ($rep.pass) { Write-Host 'RECONCILIATION PASSED' -ForegroundColor Green } else { Write-Host 'RECONCILIATION: differences found (see above). If your colleague has not run the sync since your last change, that is normal.' -ForegroundColor Yellow }
+  return
+}
+
+$result = Invoke-PeerSync -Client $client -Store $store -Exchange $exchange -Me $Me -Peer $Peer -Live:$Live -MaxWrites $MaxWrites
+$result | ConvertTo-Json
+Write-Host ''
+switch ($result.Status) {
+  'disabled'                { Write-Host 'Sync is switched OFF in control.json.' -ForegroundColor Yellow }
+  'locked'                  { Write-Host "Another run is active (or died recently). If you are sure, delete $DataDir\run.lock." -ForegroundColor Yellow }
+  'aborted-write-cap'       { Write-Host "More than $MaxWrites changes were planned for YOUR mailbox; nothing was written. Review $DataDir\audit\, then re-run with a higher -MaxWrites if it is right." -ForegroundColor Yellow }
+  'aborted-snapshot-shrink' { Write-Host "More than $MaxWrites of your shared contacts disappeared since last time; NOT publishing (it would delete them for your colleague too). Check what happened; use -MaxWrites to override if intended." -ForegroundColor Red }
+  'peer-snapshot-invalid'   { Write-Host "Your colleague's file looked incomplete or damaged (maybe OneDrive is still syncing). Nothing was imported or deleted. Try again in a few minutes." -ForegroundColor Yellow }
+  'errors'                  { Write-Host "Some contacts failed; see the newest file in $DataDir\audit\." -ForegroundColor Red }
+}
+if ($result.Mode -eq 'dry-run') { Write-Host "DRY RUN: nothing was changed or published. Report: $DataDir\reports\dry-run-latest.json" -ForegroundColor Green }
+if ($result.Published) { Write-Host 'Published your shared contacts for your colleague.' -ForegroundColor Green }
+if ($result.Conflicts -gt 0) { Write-Host "$($result.Conflicts) conflict(s): see $DataDir\conflicts\open.md" -ForegroundColor Yellow }
+if ($result.Review -gt 0) { Write-Host "$($result.Review) contact(s) need a human decision (possible duplicates): see the newest audit file." -ForegroundColor Yellow }

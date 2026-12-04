@@ -1,0 +1,50 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+  test:
+    runs-on: windows-latest        # Windows PowerShell 5.1 = what the two of you have; pwsh 7 = what Azure runs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Merge + property tests (PowerShell 5.1)
+        shell: powershell
+        run: .\tests\Run-Tests.ps1 -Iterations 2000
+      - name: Engine tests (PowerShell 5.1)
+        shell: powershell
+        run: .\tests\Engine.Tests.ps1
+      - name: Merge + engine tests (PowerShell 7)
+        shell: pwsh
+        run: |
+          .\tests\Run-Tests.ps1 -Iterations 2000
+          .\tests\Engine.Tests.ps1
+      - name: Lint
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          Invoke-ScriptAnalyzer -Path src, runbook, tools -Recurse -Severity Error -EnableExit
+  deploy:
+    needs: [secret-scan, test]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production        # add a required reviewer in GitHub so deploys need a click
+    permissions: { id-token: write, contents: read }   # OIDC: no stored Azure secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Publish runbook + modules to Automation account
+        run: |
+          # TODO(build step 2): zip src/ + runbook/ and import via `az automation runbook replace-content` once the Automation account exists.
+          echo "deploy step is a placeholder until the Azure resources are created"

@@ -1,0 +1,8 @@
+dist/
+exports/
+data/
+*.jsonl
+.env
+*.log
+*.tmp
+cs-test-*/

@@ -1,0 +1,249 @@
+# Getting started: everything in order
+
+Do the parts in order. Parts marked **[admin]** need a Global Administrator (or the named role); everything else you each do for yourselves on your own PC.
+
+**What this is:** each of you runs one PowerShell command on your own PC. It publishes your `Shared` contacts to a file in a SharePoint document library, and imports your colleague's file into your own Contacts folder. Nobody's run ever touches the other person's mailbox. No Azure, no server, no installs.
+
+**Honest status:** the logic is tested against fakes (see the README). The parts that talk to your real Microsoft 365 (sign-in, Graph, SharePoint) have **never been run**, so expect the first real run to hit a snag. Every snag has a "send me" note below.
+
+Names used below: **you** = `you@yourfirm.com` (call this person A), **colleague** = `partner@yourfirm.com` (B). Replace with the real addresses everywhere.
+
+---
+
+## Part 0: put the folder on both PCs
+
+Copy the whole `contact-sync` folder to each PC (for example `C:\Users\<you>\contact-sync`).
+
+Open **Windows PowerShell** (the blue one in the Start menu) and move into the folder:
+
+```powershell
+cd C:\Users\<you>\contact-sync
+```
+
+If PowerShell says "running scripts is disabled", prefix every script command in this guide with `powershell -ExecutionPolicy Bypass -File `, for example:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1
+```
+
+## Part 1: check the code works on your PC (2 minutes)
+
+```powershell
+.\tests\Run-Tests.ps1
+.\tests\Peer.Tests.ps1
+.\tests\SharePoint.Tests.ps1
+```
+
+Each must end with `0 failed`. (`Peer.Tests.ps1` takes a minute or two.) If one fails, stop and send me the output.
+
+## Part 2 [admin]: register the app (about 10 minutes)
+
+This is a small app registration that lets the tool sign in as each of you, with the narrowest permissions. Do it at **entra.microsoft.com** as a Global Administrator or Application Administrator.
+
+1. **Identity → Applications → App registrations → New registration.**
+   - Name: `contact-sync`
+   - Supported account types: **Accounts in this organizational directory only**
+   - Redirect URI: leave blank → **Register**.
+2. On the overview page copy the **Application (client) ID**. Called `<client id>` below. Keep it somewhere handy.
+3. **Authentication → Advanced settings → Allow public client flows = Yes → Save.**
+4. **API permissions → Add a permission → Microsoft Graph → Delegated permissions.** Tick:
+   - `Contacts.ReadWrite`
+   - `Contacts.Read`
+   - `Sites.Selected`
+   - `offline_access`
+
+   Click **Add permissions**, then **Grant admin consent for <your organisation>** and confirm. All four rows must show a green tick.
+
+There is no secret or certificate to create: this kind of app has none, and nothing here needs one.
+
+*If you would rather not register an app:* skip Parts 2 and 3, add `-ClientId` nowhere, and use the broader default in Part 5 (Microsoft's public sign-in app with the `Files.ReadWrite.All` permission, which applies to every file the signed-in person can open). Narrow access is recommended.
+
+## Part 3 [admin]: choose the SharePoint site and give the app only that site
+
+1. Pick or create a SharePoint site that **only the two of you** are members of, with edit access. It will hold your clients' contact data. Note its address, for example `https://yourfirm.sharepoint.com/sites/Firm`.
+2. From the `contact-sync` folder, as the admin:
+
+   ```powershell
+   .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -AppId <client id> -AppName contact-sync
+   ```
+
+   It shows a code and a web address. Open the address, enter the code, sign in as the admin, and approve the one-off `Sites.FullControl.All` prompt (it is not kept).
+3. Check it:
+
+   ```powershell
+   .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -List
+   ```
+
+   One line should show role `write` and `contact-sync` with your client id.
+
+To withdraw access any time: `.\tools\Grant-SiteAccess.ps1 -SiteUrl ... -AppId <client id> -Revoke`.
+
+**If this fails:** send me the exact error text. This is the first real use of that call.
+
+## Part 4: look at your data first, read-only (15 minutes, each PC)
+
+This does not change anything. It tells us how many contacts there are, which duplicates exist, and which fields you use.
+
+**Person A**, on A's PC:
+
+```powershell
+.\tools\Export-Contacts.ps1 -Mailbox you@yourfirm.com -Label alice -ClientId <client id>
+```
+
+**Person B**, on B's PC:
+
+```powershell
+.\tools\Export-Contacts.ps1 -Mailbox partner@yourfirm.com -Label bob -ClientId <client id>
+```
+
+Each shows a code and web address: open it and sign in **as yourself**. When it finishes you have a folder `exports\alice` (or `exports\bob`).
+
+Copy both folders onto one PC (put them under that PC's `exports\`), then run:
+
+```powershell
+.\tools\Analyze-Contacts.ps1 -Labels alice,bob
+```
+
+Open `exports\summary.md`. It lists, per mailbox: contacts per folder, fields in use, categories, contacts that also exist in the other mailbox, same-field conflicts, and duplicates. Use it to:
+
+- **Tidy duplicates** inside each mailbox in Outlook before going live.
+- Decide which clients you actually want shared.
+- Spot contacts with an Outlook **Private** flag (these will never be shared).
+
+The export files contain client data: delete the `exports` folder when finished. Send me `summary.md` (or just its counts and field names) if you want me to review it.
+
+## Part 5: first dry-run (each PC, nothing is changed)
+
+Dry-run is the default: it shows what **would** happen to **your own** mailbox, changes nothing, and publishes nothing.
+
+Tag one or two harmless test contacts first (see Part 6 below for how), or just run it on your real data to see the plan:
+
+```powershell
+.\Sync-Contacts.ps1 -Me you@yourfirm.com -Peer partner@yourfirm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm -SitesSelected -ClientId <client id>
+```
+
+(Colleague: swap `-Me` and `-Peer`.) Sign in as yourself when prompted. The first run creates a `data` folder next to the script with `control.json` set to dry-run.
+
+Read `data\reports\dry-run-latest.json`: `wouldWriteToMyMailbox` lists what it would create, patch or delete in **your** mailbox; `wouldConflict` lists conflicts; `needsReview` counts contacts needing a human decision.
+
+*Using the broader default instead of your own app:* leave out `-SitesSelected -ClientId <client id>`.
+
+**If the run errors:** the message will say what failed (sign-in, mailbox, SharePoint site or library). Send me the exact text.
+
+## Part 6: tag contacts, and a safe manual test with throwaway contacts
+
+To share a contact, give it the Outlook category **Shared**:
+
+- **Classic Outlook / OWA:** open the contact → **Categorize** → **Shared** (create the category once, exactly `Shared`).
+- **New Outlook:** the same. Microsoft's documentation lists contact categories in new Outlook as "Revised": if you cannot set a category there, tag in OWA or classic Outlook.
+- Phone: tag in an Outlook client, not the phone's contacts app.
+
+To keep a contact private: do not tag it. A contact with Outlook's **Private** flag is never shared even if tagged.
+
+**Throwaway test (do this before real data):** each of you creates a contact named `ZZ-Test <your name>` with a fake email like `zz-test-a@example.invalid`, and tags it `Shared`. Then go through Parts 7 and 8 with only these. Delete the ZZ-Test contacts at the end (on both sides).
+
+## Part 7: dry-run for a week
+
+Run the Part 5 command once or twice a day (each of you). Read `data\reports\dry-run-latest.json` and the newest file in `data\audit\` each time. Dry-run publishes nothing, so your colleague sees nothing yet; that is expected.
+
+**Sign off** before going live (date and initials):
+
+| Check | You | Colleague |
+|---|---|---|
+| Seven days of dry-runs with nothing unexplained (no surprising creates, deletes or `ERROR` lines) | | |
+| Every conflict in `wouldConflict` reviewed | | |
+| `needsReview` is 0, or each one understood | | |
+| Private contacts do not appear in the plan | | |
+| Duplicates from Part 4 are tidied | | |
+| Old Power Automate flows are **switched off** | | |
+
+## Part 8: go live (one at a time)
+
+1. **Person A** edits `data\control.json` to:
+
+   ```json
+   { "enabled": true, "dryRun": false }
+   ```
+
+   then runs the same command as Part 5 with **`-Live`** added:
+
+   ```powershell
+   .\Sync-Contacts.ps1 -Me you@yourfirm.com -Peer partner@yourfirm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm -SitesSelected -ClientId <client id> -Live
+   ```
+
+   It backs up your mailbox (`data\backups\`), applies any changes to **your** mailbox, and publishes your shared contacts to the SharePoint folder `ContactSync` (the tool creates it).
+2. **Person B** arms their own `data\control.json` the same way and runs with `-Live`. B's mailbox now receives A's shared contacts, and B publishes theirs.
+3. **A** runs `-Live` again to receive anything B published.
+
+Both switches are required (`-Live` **and** `"dryRun": false`). If either is missing it stays a dry-run and says so.
+
+## Part 9: check it worked
+
+Read-only check that your shared contacts match what your colleague last published:
+
+```powershell
+.\Sync-Contacts.ps1 -Me you@yourfirm.com -Peer partner@yourfirm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm -SitesSelected -ClientId <client id> -Reconcile
+```
+
+`RECONCILIATION PASSED` means they match. Differences straight after you changed something are normal until your colleague has run.
+
+Then tick the client checklist for the `ZZ-Test` contact on **each** of you:
+
+| Check | You | Colleague |
+|---|---|---|
+| Appears in **new Outlook** | ☐ | ☐ |
+| Appears in **classic Outlook** | ☐ | ☐ |
+| Appears in **OWA** | ☐ | ☐ |
+| Appears in **Outlook mobile** | ☐ | ☐ |
+| Phone **native Contacts** shows it | ☐ | ☐ |
+| Phone **caller ID** shows the name when the number rings | ☐ | ☐ |
+| Edit in one place, it arrives in the other (after both have run) | ☐ | ☐ |
+| Untag it: both copies stay, link gone | ☐ | ☐ |
+| Delete the ZZ-Test contacts afterwards | ☐ | ☐ |
+
+Phone note: Outlook mobile only copies contacts to the phone's contacts (and so caller ID) if **Sync contacts** is switched on for the account (Outlook mobile → Settings → your account → Sync contacts). Check it on both phones.
+
+## Day to day
+
+- Share a contact: add the category **Shared**. It travels when you run, and again when your colleague runs.
+- Run the command (Part 5 with `-Live`) whenever you have changed shared contacts, and now and then to collect theirs. Daily is plenty.
+- A change takes **two runs** to make a round trip (yours, then theirs).
+- Delete a shared contact: your colleague's copy is deleted from **their** mailbox on their next run (it goes to their Deleted Items). If they edited it meanwhile, the edit wins and it comes back to you.
+- Remove the `Shared` category: **unshare**. Both copies stay, unlinked, and the tag is removed from the other copy.
+- Conflicts (you both changed the same field differently): neither is overwritten. They are listed in `data\conflicts\open.md`. Fix by editing either copy so both match; it clears on the next run.
+
+## Safety switches
+
+| To do this | Do this |
+|---|---|
+| Stop your runs making any change | Set `"enabled": false` in `data\control.json` |
+| Stop publishing to your colleague | The same, or delete your `snapshot-<you>.json` from the SharePoint folder (their run then ignores a missing file and deletes nothing) |
+| Cut the app's SharePoint access | `.\tools\Grant-SiteAccess.ps1 -SiteUrl ... -AppId <client id> -Revoke` |
+| Recover a deleted contact | Deleted Items in your own mailbox. `data\backups\` holds raw copies from before each live run (there is no restore script yet; restoring from them is manual) |
+
+Built-in brakes: if a run would change more than 50 of your contacts it stops before writing anything; if more than 50 of your shared contacts have vanished since your last publish it refuses to publish (so a mistake cannot delete everything for your colleague). Override only deliberately with `-MaxWrites <number>`.
+
+## Troubleshooting
+
+| What you see | What it means |
+|---|---|
+| `You signed in as X but -Me is Y` | You signed in as the wrong person. Run again and sign in as yourself |
+| Sign-in blocked / "need admin approval" | Part 2 step 4: grant admin consent. For the broader default, an admin approves "Microsoft Graph Command Line Tools" once |
+| `SharePoint site not found or no access` | Wrong site address, or the person cannot open the site, or Part 3 was not done |
+| `Document library '…' not found` | Pass `-Library "<its exact name>"` |
+| Status `peer-snapshot-invalid` | Your colleague's file looked incomplete or damaged (maybe still uploading). Nothing was deleted. Try again in a few minutes |
+| Status `aborted-write-cap` | More than 50 changes planned for your mailbox. Read `data\audit\`; re-run with a higher `-MaxWrites` only if it is right |
+| Status `aborted-snapshot-shrink` | More than 50 of your shared contacts disappeared since your last publish. Check what happened before overriding |
+| Status `locked` | A run is active or died recently. Wait, or delete `data\run.lock` |
+| A contact is missing on the other side | Tagged exactly `Shared`? Not Private? Have both of you run since? |
+| `needsReview` > 0 | A tagged contact has an untagged look-alike in the other mailbox. Tag both, or delete one |
+
+When asking for help, send: the exact error text, the newest file in `data\audit\` (it holds no names, emails or phone numbers), and `data\reports\dry-run-latest.json` (field names and contact names only).
+
+## Things not done yet
+
+- An end-to-end automated test against real mailboxes for this design (use the manual `ZZ-Test` steps above instead).
+- A restore-from-backup script.
+- Real-tenant verification of: sign-in with your app, the SharePoint grant and folder creation, writing the hidden sync ID to a contact, and what DELETE does to a contact (expected: moves to Deleted Items).
+
+Other documents: [README](../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (for both of you day to day), [WHY.md](WHY.md) (why this design). `SETUP.md` (Azure) and `OPERATIONS.md` are partly out of date; this guide supersedes them.
