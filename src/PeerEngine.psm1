@@ -236,7 +236,7 @@ function Invoke-PeerSync {
         # I deleted a contact I had published. My own base can be behind (I may not have run since the other person confirmed my last edit),
         # so compare their copy with the version I last PUBLISHED: if they have not changed it since, my delete wins; if they have, their edit wins.
         $pubCopy = Remove-Meta $ownSnap.Contacts[$sid]
-        if (-not $base -or ((Get-ContactDigest $other) -eq (Get-ContactDigest $pubCopy))) { $base = $pubCopy; Add-PAudit @{ action = 'deleted-by-me:compared-with-my-last-published-copy'; sid = $sid } }
+        if (-not $base -or (Test-ContactEqual $other $pubCopy)) { $base = $pubCopy; Add-PAudit @{ action = 'deleted-by-me:compared-with-my-last-published-copy'; sid = $sid } }
       }
       if (-not $peerSnap -and $base) { continue }                                     # no valid peer data: never infer a delete
       if ($me_ -and -not $base -and -not (Test-Shared $me_) -and $me_['_syncId']) {
@@ -244,7 +244,7 @@ function Invoke-PeerSync {
         else { Add-PAudit @{ action = 'skip:untagged-with-syncid-and-no-link'; sid = $sid }; continue }
       }
       if ($peerSnap -and -not $base -and $me_ -and -not $peerSnap.Contacts.ContainsKey($sid) -and $peerSnap.Deleted.ContainsKey($sid)) {
-        if ((Get-ContactDigest $me_) -eq [string]$peerSnap.Deleted[$sid]) { $base = Remove-Meta $me_ }    # they deleted it and I never changed it: follow the delete
+        if (((Get-CanonDigest $me_) -eq [string]$peerSnap.Deleted[$sid]) -or ((Get-ContactDigest $me_) -eq [string]$peerSnap.Deleted[$sid])) { $base = Remove-Meta $me_ }    # they deleted it and I never changed it: follow the delete
         else { Add-PAudit @{ action = 'peer-deleted-but-i-edited:keeping'; sid = $sid } }                  # edit beats delete: stays pending and is re-published
       }
       if ($base -and $peerSnap -and (($me_ -and -not $other) -or (-not $me_ -and $other))) {
@@ -309,7 +309,7 @@ function Invoke-PeerSync {
       $r = $plan.Result
       foreach ($act in $r.Actions) { Add-PAudit @{ action = "decision:$act"; sid = $sid } }
       if ($r.Unlinked) { [void]$state.pairs.Remove($sid); $pub.unshared[$sid] = (Get-Date).ToUniversalTime().ToString('o'); continue }
-      if (-not $r.A -and $plan.Base) { $pub.deleted[$sid] = @{ at = (Get-Date).ToUniversalTime().ToString('o'); digest = (Get-ContactDigest $plan.Base) } }
+      if (-not $r.A -and $plan.Base) { $pub.deleted[$sid] = @{ at = (Get-Date).ToUniversalTime().ToString('o'); digest = (Get-CanonDigest $plan.Base) } }
       elseif ($r.A) { [void]$pub.deleted.Remove($sid) }
       if ($plan.PendingNewShare) { continue }                                          # peer has not received it yet: no base, no inference
       $w = $written['A']; $c = $plan.Cur['A']

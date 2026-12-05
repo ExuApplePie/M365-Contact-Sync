@@ -129,6 +129,17 @@ $w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -L
 H-Edit 'b' $bId @{ companyName = 'Acme' }; H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
 Check ((Count 'b') -eq 1 -and ((& $w.sB.GetText 'logs/latest.txt') -match 'KEPT the contact "Ann Lee"') -and ((& $w.sB.GetText 'logs/latest.txt') -match 'Company: last agreed')) 'a real edit keeps the contact, and the log says why'
 
+# 4b4. case-only / spacing-only / blank-vs-missing differences are NOT edits: the delete goes through
+$w = New-World; $aId = H-Add 'a' (Ann); H-Edit 'a' $aId @{ companyName = 'ACME Ltd' }; [void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'b' $bId @{ companyName = 'Acme  ltd'; department = '' }; H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) 'delete goes through although the other copy differs only in capitalisation/spacing/blank fields'
+$w = New-World; $aId = H-Add 'a' (Ann); H-Edit 'a' $aId @{ companyName = 'ACME Ltd' }; [void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'b' $bId @{ companyName = 'Acme Ltd' }; H-Del 'b' $bId; [void](RunB $w -Live); [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) 'delete by B goes through after a case-only change on B'
+$w = New-World; $aId = H-Add 'a' (Ann); H-Edit 'a' $aId @{ companyName = 'ACME Ltd' }; [void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'b' $bId @{ companyName = 'Acme Ltd' }; [void](RunB $w -Live); [void](RunA $w -Live); H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
+Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) 'delete goes through after B published a case-only change that A never saw'
+
 # 4c. an open conflict stays open until both copies agree, through any number of runs, dry-runs and a missing/bad peer file
 $w = New-World; $aId = H-Add 'a' (Ann); Round $w; $bId = (Find-By 'b' 'Ann Lee')['_id']
 H-Edit 'a' $aId @{ jobTitle = 'Partner' }; H-Edit 'b' $bId @{ jobTitle = 'Manager' }

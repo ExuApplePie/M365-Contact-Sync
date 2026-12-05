@@ -43,6 +43,15 @@ function Test-ContactEqual($X, $Y) {
   return $true
 }
 
+# Digest of a contact's CANONICAL content (same equality as Test-ContactEqual: case, spacing, phone formatting and empty fields do not count).
+function Get-CanonDigest($C) {
+  $parts = foreach ($f in @($C.Keys | Where-Object { $_ -notlike '_*' } | Sort-Object)) {
+    if ($f -in $script:SetFields) { $items = @((Get-SetItems $C $f).Keys | Sort-Object); if ($items.Count) { "$f=" + ($items -join '|') } }
+    else { $cv = Get-Canon $f $C[$f]; if ($cv -ne '') { "$f=$cv" } }
+  }
+  return (@($parts) -join ';')
+}
+
 function Copy-Contact($C) {
   $n = @{}; foreach ($k in $C.Keys) { $n[$k] = if ($C[$k] -is [array]) { @($C[$k]) } else { $C[$k] } }; return $n
 }
@@ -149,4 +158,4 @@ function Test-IsEcho([string]$ChangeKey, [string]$LastWrittenChangeKey) {
   return ($ChangeKey -and $LastWrittenChangeKey -and ($ChangeKey -eq $LastWrittenChangeKey))
 }
 
-Export-ModuleMember -Function Invoke-SyncPair, Merge-ContactFields, Test-ContactEqual, Test-Shared, Test-IsEcho, Copy-Contact, Get-ChangedFields, Get-MatchKeys
+Export-ModuleMember -Function Get-CanonDigest, Invoke-SyncPair, Merge-ContactFields, Test-ContactEqual, Test-Shared, Test-IsEcho, Copy-Contact, Get-ChangedFields, Get-MatchKeys
