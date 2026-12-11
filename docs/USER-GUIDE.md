@@ -41,7 +41,7 @@ Conflicts are written to a file on **your own PC**, `data\conflicts\open.md`, ea
 
 - A contact is missing on the other side: is it tagged exactly `Shared`, and not marked Private? Has it been published by you, then imported by them (each needs a run)?
 - A contact vanished: check Deleted Items in your own mailbox (deletes by your colleague are applied to **your** mailbox on your run), and look in your `data\audit\` folder for the decision.
-- Anything strange: set `"enabled": false` in your `data\control.json` (see [OPERATIONS](OPERATIONS.md)). Your runs then make no changes.
+- Anything strange: set `"enabled": false` in your `data\control.json`. Your runs then make no changes.
 
 ## Go-live checklist (do it together, after go-live)
 

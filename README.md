@@ -24,8 +24,7 @@ It works because every shared contact is a real copy in **each person's own defa
 | Graph client ([src/GraphClient.psm1](src/GraphClient.psm1)), sign-in ([src/DeviceAuth.psm1](src/DeviceAuth.psm1)) | Built, **never run against a real tenant** |
 | Runner ([Sync-Contacts.ps1](Sync-Contacts.ps1)) and SharePoint store ([src/SharePointStore.psm1](src/SharePointStore.psm1)) | Built. SharePoint logic tested against a fake ([tests/SharePoint.Tests.ps1](tests/SharePoint.Tests.ps1)); **never run against real SharePoint or Graph** |
 | Export and analysis tools ([tools/](tools)) | Built; analysis tested on synthetic data, export **not run** against Graph |
-| End-to-end test against real mailboxes | **Needs rewriting** for the peer model (the existing `runbook/E2E-ZZTest.ps1` tests the older two-mailbox engine and does not apply) |
-| Earlier central engine ([src/SyncEngine.psm1](src/SyncEngine.psm1)), Azure runbooks, [docs/SETUP.md](docs/SETUP.md) | **Superseded, kept for reference.** It writes to both mailboxes from one place, which you rejected. Do not use |
+| End-to-end test against real mailboxes | **Needs rewriting** for the peer model |
 | Restore-from-backup script | **Not written**; backups are raw Graph JSON, restoring is manual |
 
 Assumptions to confirm on the first live contact with Graph: default-folder lookup, writing the sync ID with PATCH, what DELETE does to a contact (expected: moves to Deleted Items), and that the Microsoft public sign-in app can be consented to in your tenant.
@@ -49,10 +48,9 @@ Assumptions to confirm on the first live contact with Graph: default-folder look
 | `src/` | Modules: merge logic, storage, Graph client, engine |
 | `Sync-Contacts.ps1` | Run the sync by hand from your PC (publish + import, own mailbox only). Settings come from `config.json` (copy `config.example.json`; git-ignored) |
 | `Run-Sync.cmd`, `Turn-On-Live.cmd`, `Sync-Now.cmd`, `Turn-Off-Live.cmd`, `Sign-Out.cmd` | Double-click launchers for non-technical users: test run, allow real changes once, daily sync, switch real changes off (see the easy-mode appendix in GETTING-STARTED) |
-| `runbook/` | Superseded Azure/central-mode entry points (reference only) |
 | `tools/` | `Export-Contacts.ps1`, `Analyze-Contacts.ps1` (first look at your data), `Grant-SiteAccess.ps1` (admin: give the app one site; list-only unless `-Grant`), `Build-Runbook.ps1` (bundles for Azure) |
 | `tests/` | `Run-Tests.ps1` (merge properties and Power Automate replays), `Peer.Tests.ps1` (the real engine), `SharePoint.Tests.ps1`, `Engine.Tests.ps1` (superseded engine) |
-| `docs/` | [LOCAL](docs/LOCAL.md) (run by hand, start here), [SETUP](docs/SETUP.md) (optional Azure schedule), [USER-GUIDE](docs/USER-GUIDE.md) (for both of you), [OPERATIONS](docs/OPERATIONS.md) (running it), [WHY](docs/WHY.md), [SPEC](SPEC.md) |
+| `docs/` | [LOCAL](docs/LOCAL.md) (run by hand, start here), [USER-GUIDE](docs/USER-GUIDE.md) (for both of you), [WHY](docs/WHY.md), [SPEC](SPEC.md) |
 
 ## Run the tests (no installs)
 

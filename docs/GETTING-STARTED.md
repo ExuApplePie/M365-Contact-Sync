@@ -246,7 +246,7 @@ When asking for help, send: the exact error text, the newest file in `data\audit
 - A restore-from-backup script.
 - Real-tenant verification of: sign-in with your app, the SharePoint grant and folder creation, writing the hidden sync ID to a contact, and what DELETE does to a contact (expected: moves to Deleted Items).
 
-Other documents: [README](../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (for both of you day to day), [WHY.md](WHY.md) (why this design). `SETUP.md` (Azure) and `OPERATIONS.md` are partly out of date; this guide supersedes them.
+Other documents: [README](../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (for both of you day to day), [WHY.md](WHY.md) (why this design).
 
 ---
 
