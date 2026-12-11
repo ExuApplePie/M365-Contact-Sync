@@ -85,10 +85,11 @@ function Get-SentLines($OldPublished, $NewContacts, $Unshared, [string]$Peer, [b
 # ---- snapshot file: {meta..., payload: "<json string>"} ; sha256 is over the payload string itself (robust to partial sync of the file)
 # Order-independent digest so identical content never causes a spurious new generation
 function Get-ContactDigest($C) { (@($C.Keys | Where-Object { $_ -notlike '_*' } | Sort-Object | ForEach-Object { $v = $C[$_]; "$_=" + $(if ($v -is [array]) { (@($v | ForEach-Object { "$_" } | Sort-Object) -join '|') } else { "$v" }) }) -join ';') }
-function Get-SnapshotDigest($Contacts, $Unshared, $Deleted) { Get-Sha256 ((@($Contacts.Keys | Sort-Object | ForEach-Object { "$_>" + (Get-ContactDigest $Contacts[$_]) }) -join "`n") + "`nU:" + (@($Unshared | Sort-Object) -join ',') + "`nD:" + (@($Deleted.Keys | Sort-Object | ForEach-Object { "$_=$($Deleted[$_])" }) -join ',')) }
+function Get-SnapshotDigest($Contacts, $Unshared, $Deleted, $Confirmed = $null) { Get-Sha256 ((@($(if ($Confirmed) { $Confirmed.Keys | Sort-Object | ForEach-Object { "C:$_=$($Confirmed[$_])" } })) -join "`n") + (@($Contacts.Keys | Sort-Object | ForEach-Object { "$_>" + (Get-ContactDigest $Contacts[$_]) }) -join "`n") + "`nU:" + (@($Unshared | Sort-Object) -join ',') + "`nD:" + (@($Deleted.Keys | Sort-Object | ForEach-Object { "$_=$($Deleted[$_])" }) -join ',')) }
 
-function New-SnapshotText([string]$Owner, [int]$Generation, $Contacts, $Unshared, $Deleted) {
-  $payload = @{ contacts = $Contacts; unshared = @($Unshared); deleted = $Deleted } | ConvertTo-Json -Depth 20 -Compress
+function New-SnapshotText([string]$Owner, [int]$Generation, $Contacts, $Unshared, $Deleted, $Confirmed = $null) {
+  if (-not $Confirmed) { $Confirmed = @{} }
+  $payload = @{ contacts = $Contacts; unshared = @($Unshared); deleted = $Deleted; confirmed = $Confirmed } | ConvertTo-Json -Depth 20 -Compress
   @{ version = 1; owner = $Owner; generation = $Generation; generated = (Get-Date).ToUniversalTime().ToString('o')
      count = @($Contacts.Keys).Count; sha256 = (Get-Sha256 $payload); payload = $payload } | ConvertTo-Json -Depth 5
 }
@@ -101,7 +102,7 @@ function Read-Snapshot([string]$Text, [string]$ExpectedOwner) {
   if (-not $p.ContainsKey('contacts') -or $null -eq $p['contacts']) { $p['contacts'] = @{} }
   if (@($p['contacts'].Keys).Count -ne [int]$o.count) { throw 'snapshot count mismatch' }
   $del = if ($p.ContainsKey('deleted') -and $p['deleted']) { $p['deleted'] } else { @{} }
-  @{ Generation = [int]$o.generation; Contacts = $p['contacts']; Unshared = @($p['unshared'] | Where-Object { $_ }); Deleted = $del; Hash = $o.sha256 }
+  @{ Generation = [int]$o.generation; Contacts = $p['contacts']; Unshared = @($p['unshared'] | Where-Object { $_ }); Deleted = $del; Confirmed = $(if ($p.ContainsKey('confirmed') -and $p['confirmed']) { $p['confirmed'] } else { @{} }); Hash = $o.sha256 }
 }
 
 # The base may only advance for fields BOTH sides now agree on. Where I am ahead of the other person's last published copy, the old base stays,
@@ -238,6 +239,12 @@ function Invoke-PeerSync {
         $pubCopy = Remove-Meta $ownSnap.Contacts[$sid]
         if (-not $base -or (Test-ContactEqual $other $pubCopy)) { $base = $pubCopy; Add-PAudit @{ action = 'deleted-by-me:compared-with-my-last-published-copy'; sid = $sid } }
       }
+      if (-not $base -and $me_ -and $other -and $peerSnap -and $ownSnap -and $ownSnap.Contacts.ContainsKey($sid) -and $peerSnap.Confirmed.ContainsKey($sid)) {
+        # I published this contact and have not heard back yet. If the colleague's own agreed copy is exactly what I published, then what I published IS the common
+        # starting point, so a change they made since (or one I made) is a normal one-sided edit, not a conflict.
+        $pc = Remove-Meta $ownSnap.Contacts[$sid]
+        if ([string]$peerSnap.Confirmed[$sid] -eq (Get-CanonDigest $pc)) { $base = $pc; Add-PAudit @{ action = 'base-from-my-published-copy:peer-confirmed'; sid = $sid } }
+      }
       if (-not $peerSnap -and $base) { continue }                                     # no valid peer data: never infer a delete
       if ($me_ -and -not $base -and -not (Test-Shared $me_) -and $me_['_syncId']) {
         if (@($pub['sids']) -contains $sid) { $base = Remove-Meta $me_ }                  # I had published it, then untagged/privatised it: that is an unshare
@@ -368,16 +375,17 @@ function Invoke-PeerSync {
         foreach ($it in @($finalList)) { if ($it['_syncId'] -and (Test-Shared $it)) { $contacts[$it['_syncId']] = Remove-Meta $it } }
         foreach ($k in @($pub.unshared.Keys)) { if (((Get-Date).ToUniversalTime() - [datetime]::Parse($pub.unshared[$k]).ToUniversalTime()).TotalDays -gt 60) { [void]$pub.unshared.Remove($k) } }
         foreach ($k in @($pub.deleted.Keys)) { if (((Get-Date).ToUniversalTime() - [datetime]::Parse($pub.deleted[$k]['at']).ToUniversalTime()).TotalDays -gt 60) { [void]$pub.deleted.Remove($k) } }
+        $confMap = @{}; foreach ($k in @($contacts.Keys)) { if ($state.pairs.ContainsKey($k) -and $state.pairs[$k]['base']) { $confMap[$k] = Get-CanonDigest $state.pairs[$k]['base'] } }
         $delMap = @{}; foreach ($k in $pub.deleted.Keys) { $delMap[$k] = [string]$pub.deleted[$k]['digest'] }
         $vanished = @(@($pub.sids) | Where-Object { $_ -and -not $contacts.ContainsKey($_) -and -not $pub.unshared.ContainsKey($_) })
         $sent = @(Get-SentLines $(if ($ownSnap) { $ownSnap.Contacts } else { $null }) $contacts @($pub.unshared.Keys) $Peer $false $(if ($peerSnap) { $peerSnap.Contacts } else { $null }))
         if ($vanished.Count -gt $MaxWrites) {
           Add-PAudit @{ action = 'ABORT-PUBLISH:too-many-contacts-vanished'; count = $vanished.Count; cap = $MaxWrites }; $summary.Status = 'aborted-snapshot-shrink'
         } else {
-          $h = Get-SnapshotDigest $contacts @($pub.unshared.Keys) $delMap
+          $h = Get-SnapshotDigest $contacts @($pub.unshared.Keys) $delMap $confMap
           if ($h -ne $pub['hash']) {
             $pub['generation'] = [int]$pub['generation'] + 1
-            & $Exchange.PutText "snapshot-$Me.json" (New-SnapshotText $Me $pub['generation'] $contacts @($pub.unshared.Keys | Sort-Object) $delMap)
+            & $Exchange.PutText "snapshot-$Me.json" (New-SnapshotText $Me $pub['generation'] $contacts @($pub.unshared.Keys | Sort-Object) $delMap $confMap)
             $pub['hash'] = $h; $summary.Published = $true; $pubCount = @($contacts.Keys).Count; Add-PAudit @{ action = 'published-snapshot'; generation = $pub['generation']; count = @($contacts.Keys).Count }
           }
           $pub['sids'] = @($contacts.Keys)

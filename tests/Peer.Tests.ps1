@@ -4,55 +4,7 @@
       .\tests\Peer.Tests.ps1 [-Iterations 150] [-Seed 7]        Exit code 0 = all passed.
 #>
 param([int]$Iterations = 150, [int]$Seed = 7)
-$ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot '..\src\ContactMerge.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot '..\src\Store.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot '..\src\SyncEngine.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot '..\src\PeerEngine.psm1') -Force
-$script:pass = 0; $script:fail = 0
-function Check($ok, [string]$name, $detail = '') { if ($ok) { $script:pass++ } else { $script:fail++; Write-Host "FAIL: $name $detail" -ForegroundColor Red } }
-$rnd = New-Object System.Random($Seed)
-
-# ---- a fake single-mailbox Graph client per person. Built from text so each person gets private state without closures.
-$Template = @'
-@{
-  ListAll = { param($s) , @($global:M['@@'].items.Values | ForEach-Object { Copy-Contact $_ }) }
-  Get     = { param($s, $id) if ($global:M['@@'].items.ContainsKey($id)) { Copy-Contact $global:M['@@'].items[$id] } else { $null } }
-  Create  = { param($s, $c, $sid) $m = $global:M['@@']; $m.ver++; $m.seq++; $n = Copy-Contact $c
-              $n['_id'] = "@@$($m.seq)"; $n['_etag'] = "W/$($m.ver)"; $n['_syncId'] = $sid; $n['_private'] = $false; $n['_created'] = (Get-Date).AddSeconds($m.seq).ToString('o'); $n['_modified'] = $n['_created']
-              $m.items[$n['_id']] = $n; $m.writes++; Copy-Contact $n }
-  Patch   = { param($s, $id, $c, $fields, $etag, $desired) $m = $global:M['@@']
-              if ($m.beforePatch) { $h = $m.beforePatch; $m.beforePatch = $null; & $h }
-              $t = $m.items[$id]; if ($t['_etag'] -ne $etag) { throw 'PRECONDITION: changed' }
-              $m.ver++; foreach ($f in $fields) { $t[$f] = if ($c[$f] -is [array]) { @($c[$f]) } else { $c[$f] } }
-              if ($null -ne $desired) { $t['_syncId'] = $desired }; $t['_etag'] = "W/$($m.ver)"; $m.writes++; Copy-Contact $t }
-  Delete  = { param($s, $id) $m = $global:M['@@']; [void]$m.items.Remove($id); $m.writes++ }
-}
-'@
-$global:M = @{}
-function New-Person([string]$Key) {
-  $global:M[$Key] = @{ items = @{}; ver = 0; seq = 0; writes = 0; beforePatch = $null }
-  [scriptblock]::Create($Template.Replace('@@', $Key)).Invoke()[0]
-}
-function H-Add($k, $c) { $m = $global:M[$k]; $m.ver++; $m.seq++; $n = Copy-Contact $c; $n['_id'] = "$k$($m.seq)"; $n['_etag'] = "W/$($m.ver)"; $n['_syncId'] = ''; $n['_private'] = [bool]$c['_private']
-  $n['_created'] = (Get-Date).AddSeconds($m.seq).ToString('o'); $n['_modified'] = $n['_created']; $m.items[$n['_id']] = $n; $n['_id'] }
-function H-Edit($k, $id, $ch) { $m = $global:M[$k]; $t = $m.items[$id]; $m.ver++; foreach ($x in $ch.Keys) { $t[$x] = $ch[$x] }; $t['_etag'] = "W/$($m.ver)" }
-function H-Del($k, $id) { [void]$global:M[$k].items.Remove($id) }
-function Find-By($k, $name) { @($global:M[$k].items.Values | Where-Object { $_['displayName'] -eq $name })[0] }
-function Count($k) { $global:M[$k].items.Count }
-function Ann($extra = @{}) { $c = @{ displayName = 'Ann Lee'; jobTitle = 'CFO'; mobilePhone = '07700 900123'; emailAddresses = @('ann@x.com'); categories = @('Shared') }; foreach ($k in $extra.Keys) { $c[$k] = $extra[$k] }; $c }
-
-function New-World {
-  $w = @{}
-  $w.dirA = Join-Path ([IO.Path]::GetTempPath()) ("peer-" + [guid]::NewGuid().ToString('n'))
-  $w.cA = New-Person 'a'; $w.cB = New-Person 'b'
-  $w.sA = New-FileStore (Join-Path $w.dirA 'dataA'); $w.sB = New-FileStore (Join-Path $w.dirA 'dataB'); $w.ex = New-FileStore (Join-Path $w.dirA 'exchange')
-  foreach ($s in $w.sA, $w.sB) { Set-StoreJson $s 'control.json' @{ enabled = $true; dryRun = $false } }
-  $w
-}
-function RunA($w, [switch]$Live, $Max = 50) { Invoke-PeerSync -Client $w.cA -Store $w.sA -Exchange $w.ex -Me 'a@f.com' -Peer 'b@f.com' -Live:$Live -MaxWrites $Max }
-function RunB($w, [switch]$Live, $Max = 50) { Invoke-PeerSync -Client $w.cB -Store $w.sB -Exchange $w.ex -Me 'b@f.com' -Peer 'a@f.com' -Live:$Live -MaxWrites $Max }
-function Round($w) { [void](RunA $w -Live); [void](RunB $w -Live); [void](RunA $w -Live); [void](RunB $w -Live) }
+. (Join-Path $PSScriptRoot "PeerHarness.ps1")
 
 # 1. dry-run: nothing written anywhere, nothing published
 $w = New-World; [void](H-Add 'a' (Ann))

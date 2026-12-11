@@ -49,7 +49,7 @@ Assumptions to confirm on the first live contact with Graph: default-folder look
 | `Sync-Contacts.ps1` | Run the sync by hand from your PC (publish + import, own mailbox only). Settings come from `config.json` (copy `config.example.json`; git-ignored) |
 | `Run-Sync.cmd`, `Turn-On-Live.cmd`, `Sync-Now.cmd`, `Turn-Off-Live.cmd`, `Sign-Out.cmd` | Double-click launchers for non-technical users: test run, allow real changes once, daily sync, switch real changes off (see the easy-mode appendix in GETTING-STARTED) |
 | `tools/` | `Export-Contacts.ps1`, `Analyze-Contacts.ps1` (first look at your data), `Grant-SiteAccess.ps1` (admin: give the app one site; list-only unless `-Grant`), `Build-Runbook.ps1` (bundles for Azure) |
-| `tests/` | `Run-Tests.ps1` (merge properties and Power Automate replays), `Peer.Tests.ps1` (the real engine), `SharePoint.Tests.ps1`, `Engine.Tests.ps1` (superseded engine) |
+| `tests/` | `Run-Tests.ps1` (merge properties and Power Automate replays), `Peer.Tests.ps1` (the real engine, scenario by scenario), `Properties.Tests.ps1` (random histories checked against rules R1-R10: isolation, dry-run purity, privacy, convergence, deletes, edit-beats-delete, damaged files; CI runs six seeds), `SharePoint.Tests.ps1`, `Engine.Tests.ps1` (superseded engine) |
 | `docs/` | [LOCAL](docs/LOCAL.md) (run by hand, start here), [USER-GUIDE](docs/USER-GUIDE.md) (for both of you), [WHY](docs/WHY.md), [SPEC](SPEC.md) |
 
 ## Run the tests (no installs)

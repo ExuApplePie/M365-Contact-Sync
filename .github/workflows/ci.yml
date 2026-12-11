@@ -21,3 +21,13 @@ jobs:
           .\tests\Run-Tests.ps1 -Iterations 2000
           .\tests\Peer.Tests.ps1
           .\tests\SharePoint.Tests.ps1
+  properties:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { seed: [1, 2, 3, 4, 5, 6] }      # six independent random histories in parallel; a failure prints the seed and the exact history
+    steps:
+      - uses: actions/checkout@v4
+      - name: Property tests (PowerShell 5.1), seed ${{ matrix.seed }}
+        shell: powershell
+        run: .\tests\Properties.Tests.ps1 -Iterations 60 -Seed ${{ matrix.seed }}
