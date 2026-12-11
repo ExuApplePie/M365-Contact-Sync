@@ -268,9 +268,11 @@ function Invoke-PeerSync {
         if (@($pub['sids']) -contains $sid) { $base = Remove-Meta $me_ }                  # I had published it, then untagged/privatised it: that is an unshare
         else { Add-PAudit @{ action = 'skip:untagged-with-syncid-and-no-link'; sid = $sid }; continue }
       }
-      if ($peerSnap -and -not $base -and $me_ -and -not $peerSnap.Contacts.ContainsKey($sid) -and $peerSnap.Deleted.ContainsKey($sid)) {
-        if (((Get-CanonDigest $me_) -eq [string]$peerSnap.Deleted[$sid]) -or ((Get-ContactDigest $me_) -eq [string]$peerSnap.Deleted[$sid])) { $base = Remove-Meta $me_ }    # they deleted it and I never changed it: follow the delete
-        else { Add-PAudit @{ action = 'peer-deleted-but-i-edited:keeping'; sid = $sid } }                  # edit beats delete: stays pending and is re-published
+      if ($peerSnap -and $me_ -and -not $peerSnap.Contacts.ContainsKey($sid) -and $peerSnap.Deleted.ContainsKey($sid)) {
+        # The delete marker carries the version they deleted. If my copy IS that version, they deleted exactly what I have: follow the delete, even when my
+        # own "last agreed" copy is older (they may have received my edit, then deleted it, before I heard back). A different version means I edited since: edit beats delete.
+        if (((Get-CanonDigest $me_) -eq [string]$peerSnap.Deleted[$sid]) -or ((Get-ContactDigest $me_) -eq [string]$peerSnap.Deleted[$sid])) { $base = Remove-Meta $me_; Add-PAudit @{ action = 'peer-deleted-this-exact-version:following'; sid = $sid } }
+        elseif (-not $base) { Add-PAudit @{ action = 'peer-deleted-but-i-edited:keeping'; sid = $sid } }
       }
       if ($base -and $peerSnap -and (($me_ -and -not $other) -or (-not $me_ -and $other))) {
         # Delete versus edit: fields the SERVER fills in by itself (e.g. "File as") must not count as someone's edit, or a delete would never go through.

@@ -81,6 +81,24 @@ $w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w -Live); [void](RunB $w -L
 H-Edit 'b' $bId @{ companyName = 'Acme' }; H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
 Check ((Count 'b') -eq 1 -and ((& $w.sB.GetText 'logs/latest.txt') -match 'KEPT the contact "Ann Lee"') -and ((& $w.sB.GetText 'logs/latest.txt') -match 'Company: last agreed')) 'a real edit keeps the contact, and the log says why'
 
+# 4b5. delete marker names the VERSION deleted: B deletes, A edits and shares again, B gets that edit and deletes it again -> A must follow (not re-share)
+foreach ($who in @(@('a','b'), @('b','a'))) {
+  $d = $who[0]; $e = $who[1]; $runD = if ($d -eq 'a') { { [void](RunA $w -Live) } } else { { [void](RunB $w -Live) } }; $runE = if ($e -eq 'a') { { [void](RunA $w -Live) } } else { { [void](RunB $w -Live) } }
+  $w = New-World; [void](H-Add 'a' (Ann)); Round $w
+  H-Del $d (Find-By $d 'Ann Lee')['_id']; & $runD
+  H-Edit $e (Find-By $e 'Ann Lee')['_id'] @{ jobTitle = 'NewVersion' }; & $runE
+  & $runD; $x = Find-By $d 'Ann Lee'; Check ($x -and $x['jobTitle'] -eq 'NewVersion') "4b5 [$d deletes first]: the edit made after the delete comes back to $d (edit beats delete)"
+  H-Del $d $x['_id']; & $runD; & $runE; & $runD; & $runE
+  Check ((Count 'a') -eq 0 -and (Count 'b') -eq 0) "4b5 [$d deletes first]: deleting the new version too is followed, nothing is re-shared"
+  # and an edit made AFTER the second delete marker was written must still win
+  $w = New-World; [void](H-Add 'a' (Ann)); Round $w
+  H-Del $d (Find-By $d 'Ann Lee')['_id']; & $runD
+  H-Edit $e (Find-By $e 'Ann Lee')['_id'] @{ jobTitle = 'V2' }; & $runE; & $runD
+  H-Del $d (Find-By $d 'Ann Lee')['_id']; & $runD
+  H-Edit $e (Find-By $e 'Ann Lee')['_id'] @{ jobTitle = 'V3' }; & $runE; & $runD; & $runE
+  $y = Find-By $e 'Ann Lee'; Check ($y -and $y['jobTitle'] -eq 'V3' -and (Count $d) -eq 1) "4b5 [$d deletes first]: an edit newer than the deleted version is kept and shared again"
+}
+
 # 4b4. case-only / spacing-only / blank-vs-missing differences are NOT edits: the delete goes through
 $w = New-World; $aId = H-Add 'a' (Ann); H-Edit 'a' $aId @{ companyName = 'ACME Ltd' }; [void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
 H-Edit 'b' $bId @{ companyName = 'Acme  ltd'; department = '' }; H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
