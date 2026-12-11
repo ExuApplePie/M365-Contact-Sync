@@ -113,6 +113,21 @@ function Get-AdjustedBase($Merged, $OldBase, $Peer) {
   $b
 }
 
+
+# Per-person edit/deletion history: one append-only text file per person (history-<address>.txt), written ONLY by that person's own runs.
+# Appending is read + write of the person's own file, which is safe because nobody else ever writes it. Live runs only; dry-runs never touch it.
+function Add-History($Target, [string]$Name, [string]$Me, [string]$Peer, [string]$RunId, $Chg, $Sent) {
+  $mine = @($Chg | Where-Object { $_ }); $sentL = @($Sent | Where-Object { $_ })
+  if (-not $mine.Count -and -not $sentL.Count) { return }
+  $b = New-Object System.Collections.ArrayList
+  [void]$b.Add("=== $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) | $Me | run $RunId ===")
+  if ($mine.Count) { [void]$b.Add("Changes made to $Me's own contacts (coming from $Peer):"); foreach ($l in $mine) { [void]$b.Add($l) } }
+  if ($sentL.Count) { [void]$b.Add("Changes $Me made and shared with $Peer (created / edited / deleted / stopped sharing):"); foreach ($l in $sentL) { [void]$b.Add($l) } }
+  [void]$b.Add('')
+  $old = & $Target.GetText $Name
+  & $Target.PutText $Name ($(if ($old) { $old.TrimEnd() + "`n`n" } else { "EDIT AND DELETION HISTORY FOR $Me`nOne block per live sync, oldest first. Only $Me's own sync writes this file.`n`n" }) + ($b -join "`n") + "`n")
+}
+
 function Write-RunLog($Store, [string]$Me, [string]$Peer, $Summary, [bool]$Dry, $Chg, $Open, $WouldConflict, $Review, $PeerSnap, [int]$OwnCount, [int]$PubCount, $Sent) {
   $now = Get-Date
   $status = switch ($Summary.Status) {
@@ -414,6 +429,10 @@ function Invoke-PeerSync {
       $shown = @(@($chg) + @($sent) | Where-Object { $_ })
       if ($shown.Count) { Write-Host ''; Write-Host 'WHAT HAPPENED, contact by contact:' -ForegroundColor White; foreach ($l in $shown) { $c = if ("$l" -match '^\s*(CREATED|EDITED|DELETED|LINKED|SHARE|EDIT|DELETE)') { 'Green' } elseif ("$l" -match 'KEPT|CONFLICT|FAILED|WOULD') { 'Yellow' } else { 'Gray' }; Write-Host "$l" -ForegroundColor $c } }
       else { Write-Host ''; Write-Host 'Nothing needed to change: your contacts and your colleague''s already match.' -ForegroundColor Green }
+    }
+    if ($summary.Status -ne 'locked' -and -not $dry) {
+      try { Add-History $Store 'logs/history.txt' $Me $Peer $RunId $chg $sent } catch { Write-Warning "Could not update the local history file: $($_.Exception.Message)" }
+      try { Add-History $Exchange "history-$Me.txt" $Me $Peer $RunId $chg $sent } catch { Write-Warning "Could not update your history file on SharePoint (the sync itself is fine): $($_.Exception.Message)" }
     }
     if ($summary.Status -ne 'locked') { try { Write-RunLog $Store $Me $Peer $summary $dry $chg $open $wc $review $peerSnap $script:PLogOwn $pubCount $sent } catch { Write-Warning "Could not write the readable log: $($_.Exception.Message)" } }
     & $Store.Unlock 'run.lock'

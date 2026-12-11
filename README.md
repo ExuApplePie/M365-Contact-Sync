@@ -50,6 +50,7 @@ Assumptions to confirm on the first live contact with Graph: default-folder look
 | `Test-Sync.cmd` and `Sync-Now.cmd` (the only two you need day to day, in the main folder), and `app/Turn-On-Live.cmd`, `app/Turn-Off-Live.cmd`, `app/Sign-Out.cmd` | Double-click launchers for non-technical users: test run, allow real changes once, daily sync, switch real changes off (see the easy-mode appendix in GETTING-STARTED) |
 | `app/tools/` | `Export-Contacts.ps1`, `Analyze-Contacts.ps1` (first look at your data), `Grant-SiteAccess.ps1` (admin: give the app one site; list-only unless `-Grant`), `Build-Runbook.ps1` (bundles for Azure) |
 | `app/tests/` | `Run-Tests.ps1` (merge properties and Power Automate replays), `Peer.Tests.ps1` (the real engine, scenario by scenario), `Exhaustive.Tests.ps1` (every input of a finite domain for the per-contact decision; see [docs/PROOFS.md](app/docs/PROOFS.md)), `Properties.Tests.ps1` (random histories checked against rules R1-R10: isolation, dry-run purity, privacy, convergence, deletes, edit-beats-delete, damaged files; CI runs six seeds), `SharePoint.Tests.ps1`, `Engine.Tests.ps1` (superseded engine) |
+| `history-<address>.txt` (on SharePoint, one per person) | Append-only record of the edits and deletions that person's syncs made (see the Appendix in the getting-started guide) |
 | `app/docs/` | [LOCAL](app/docs/LOCAL.md) (run by hand, start here), [USER-GUIDE](app/docs/USER-GUIDE.md) (for both of you), [WHY](app/docs/WHY.md), [SPEC](app/SPEC.md) |
 
 ## Run the tests (no installs)

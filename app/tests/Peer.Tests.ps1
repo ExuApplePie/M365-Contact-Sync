@@ -189,6 +189,19 @@ Check ($rep.pass -and $rep.sharedContacts -eq 1) 'reconciliation passes after a 
 H-Edit 'b' (Find-By 'b' 'Ann Lee')['_id'] @{ jobTitle = 'Drift' }
 Check (-not (Get-PeerReconciliation -Client $w.cB -Exchange $w.ex -Peer 'a@f.com').pass) 'reconciliation detects drift'
 
+# 4e. per-person edit and deletion history: one append-only file per PERSON on the exchange, live runs only, only the owner writes it
+$w = New-World; $aId = H-Add 'a' (Ann); [void](RunA $w); Check (-not (& $w.ex.GetText 'history-a@f.com.txt')) 'a dry-run writes no history'
+[void](RunA $w -Live); [void](RunB $w -Live); $bId = (Find-By 'b' 'Ann Lee')['_id']
+H-Edit 'a' $aId @{ jobTitle = 'Partner' }; [void](RunA $w -Live); [void](RunB $w -Live)
+H-Del 'a' $aId; [void](RunA $w -Live); [void](RunB $w -Live)
+$ha = & $w.ex.GetText 'history-a@f.com.txt'; $hb = & $w.ex.GetText 'history-b@f.com.txt'
+Check ($ha -match 'HISTORY FOR a@f.com' -and $ha -match 'Job title: was "CFO", now "Partner"' -and $ha -match 'DELETE the contact "Ann Lee"') "my history records the edits and deletions I made"
+Check ($hb -match 'HISTORY FOR b@f.com' -and $hb -match 'CREATED the contact "Ann Lee"' -and $hb -match 'EDITED the contact "Ann Lee"' -and $hb -match 'DELETED the contact "Ann Lee"') "the other person's history records what happened to their own contacts"
+Check ($ha -notmatch 'HISTORY FOR b@f.com' -and $hb -notmatch 'HISTORY FOR a@f.com') 'one file per person, never mixed'
+$firstBlock = ($ha -split "`n" | Where-Object { $_ -like '=== *' })[0]; [void](RunA $w -Live)
+Check ((& $w.ex.GetText 'history-a@f.com.txt').Contains($firstBlock) -and (& $w.ex.GetText 'history-a@f.com.txt').Length -ge $ha.Length) 'history is append-only'
+Check ([bool](& $w.sA.GetText 'logs/history.txt')) 'a local copy of the history is kept too'
+
 # ---- randomised convergence: random edits by two people, random run order, then settle
 $Pool = @{ jobTitle = @('', 'CFO', 'Director', 'Partner'); personalNotes = @('', 'vip', 'late'); companyName = @('', 'Acme', 'Bolt') }
 for ($i = 0; $i -lt $Iterations; $i++) {
