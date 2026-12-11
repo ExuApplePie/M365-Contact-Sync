@@ -22,6 +22,7 @@ jobs:
           .\app\tests\Peer.Tests.ps1
           .\app\tests\SharePoint.Tests.ps1
           .\app\tests\Exhaustive.Tests.ps1
+          .\app\tests\Scenarios.Tests.ps1
   properties:
     runs-on: windows-latest
     strategy:

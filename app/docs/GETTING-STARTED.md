@@ -277,6 +277,8 @@ When sign-in is needed, the window shows a box with the code, copies the code to
 
 ## Appendix: how to test conflicts, duplicates and deletes (use ZZ-Test contacts only)
 
+**Shortcut: `Test-Scenarios.cmd`** (in the app folder, double-click on each PC). It creates the `ZZ-Test One` contact in your own mailbox, changes or deletes it for you, and has seven guides (G1 to G7) that say, step by step, which PC does what, when a human has to decide, and what you should see. It only touches contacts named `ZZ-Test...`. The manual steps below are the same tests, done by hand.
+
 Start with one `ZZ-Test One` contact (with an email address and a company) tagged `Shared` on PC A. Run the sync on A, then on B, then once more on each, so both have it and both have recorded it as "in sync".
 
 **Merge with no conflict (should just work).** On A change the **Company**. On B change the **Job title** (a different field). Do not sync in between. Sync A, then B, then A again. Both should end up with both changes, and no conflict is reported.
