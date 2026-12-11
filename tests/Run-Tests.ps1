@@ -116,6 +116,10 @@ $f = Copy-Contact $c0; $f['mobilePhone'] = '+44 7700 900123'; $f['displayName'] 
 $m = Invoke-SyncPair $c0 $f (Copy-Contact $c0)
 Check ($m.Actions.Count -eq 0) 'replay format ping-pong: formatting-only differences cause no write' "$($m.Actions)"
 
+# 6b. a set field holding an object printed as text ("System.Collections.Hashtable") is junk, not an edit
+$j = Copy-Contact $c0; $j['imAddresses'] = @('System.Collections.Hashtable'); $k = Copy-Contact $c0; $k['imAddresses'] = @()
+Check ((Test-ContactEqual $j $k) -and @(Get-ChangedFields $j $k).Count -eq 0) 'junk set item is ignored'
+
 # 7. Delete then recreate: tombstoned id that reappears is NOT silently re-synced
 $m = Invoke-SyncPair $null $c0 $null $true
 Check ($m.Actions -contains 'tombstoned-but-present:needs-human' -and $null -eq $m.B) 'replay delete-recreate: tombstone blocks silent resurrection'

@@ -17,7 +17,9 @@ function Get-SetItems($Contact, [string]$Field) {
   # canonical-key -> original text, empty items dropped
   $h = @{}
   if ($Contact -and $Contact.ContainsKey($Field) -and $null -ne $Contact[$Field]) {
-    foreach ($v in @($Contact[$Field])) { $k = Get-Canon $Field $v; if ($k -ne '' -and -not $h.ContainsKey($k)) { $h[$k] = [string]$v } }
+    foreach ($v in @($Contact[$Field])) {
+      if ($v -is [System.Collections.IDictionary] -or ([string]$v) -like 'System.Collections.*') { continue }   # junk (an object printed as text): never a real value
+      $k = Get-Canon $Field $v; if ($k -ne '' -and -not $h.ContainsKey($k)) { $h[$k] = [string]$v } }
   }
   return $h
 }
