@@ -59,7 +59,7 @@ if (Test-Path -LiteralPath $Config) {
     if ($pn -eq 'SitesSelected') { $SitesSelected = [bool]$prop.Value } elseif ($pn -eq 'MaxWrites') { $MaxWrites = [int]$prop.Value } else { Set-Variable -Name $pn -Value ([string]$prop.Value) }
   }
 }
-if (-not $DataDir) { $DataDir = Join-Path $PSScriptRoot 'data'; $oldData = Join-Path $PSScriptRoot '..\data'; if (-not (Test-Path $DataDir) -and (Test-Path $oldData)) { $DataDir = $oldData } }   # data folder from before the app\ folder existed
+if (-not $DataDir) { $DataDir = Join-Path $PSScriptRoot 'data'; $oldData = Join-Path $PSScriptRoot '..\data'; if (-not (Test-Path $DataDir) -and (Test-Path $oldData)) { $DataDir = $oldData } }; $DataDir = [IO.Path]::GetFullPath($DataDir)   # data folder from before the app\ folder existed
 if (-not $Me -or -not $Peer) { throw 'Say who you are and who your colleague is: -Me and -Peer, or "me" and "peer" in config.json.' }
 foreach ($m in 'ContactMerge', 'Store', 'DeviceAuth', 'GraphClient', 'SharePointStore', 'SyncEngine', 'PeerEngine') { Import-Module (Join-Path $PSScriptRoot "src\$m.psm1") -Force }
 
