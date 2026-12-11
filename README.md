@@ -1,10 +1,10 @@
 # contact-sync
 
-**Start here: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)** (every step in order, with the commands).
+**Start here: [docs/GETTING-STARTED.md](app/docs/GETTING-STARTED.md)** (every step in order, with the commands).
 
 Keeps shared client contacts identical in two Exchange Online mailboxes, so they appear in new Outlook, classic Outlook, OWA, Outlook mobile and the phone's native contacts and caller ID. Each person can keep other contacts private.
 
-It works because every shared contact is a real copy in **each person's own default Contacts folder**. That is the only location every client supports (see [why other approaches fail](docs/WHY.md)).
+It works because every shared contact is a real copy in **each person's own default Contacts folder**. That is the only location every client supports (see [why other approaches fail](app/docs/WHY.md)).
 
 ## How it works, in one minute
 
@@ -13,17 +13,17 @@ It works because every shared contact is a real copy in **each person's own defa
 - Contacts without the category are never read as shared, changed or deleted. Contacts with Outlook's **Private** flag are never shared, even if they carry the category.
 - Each copy carries a hidden sync ID (an extended property). A stored "base" version of every pair allows a three-way, field-by-field merge: an edit on either side flows to the other; edits to different fields both survive; edits to the **same** field differently are reported as a conflict and left alone until a person fixes one copy.
 - Deleting a shared contact on one side deletes the other copy (it goes to Deleted Items) and stays deleted. Removing the "Shared" category **unshares**: both copies are kept, unlinked, and the tag is removed from the other copy.
-- **Run it by hand** from your PC with one PowerShell command ([docs/LOCAL.md](docs/LOCAL.md)): no server, no Azure, nothing to install, no permissions on anyone else's mailbox.
+- **Run it by hand** from your PC with one PowerShell command ([docs/LOCAL.md](app/docs/LOCAL.md)): no server, no Azure, nothing to install, no permissions on anyone else's mailbox.
 
 ## Status: be honest about what is proven
 
 | Piece | State |
 |---|---|
-| Merge and decision logic ([src/ContactMerge.psm1](src/ContactMerge.psm1)) | Built. 38,507 randomised and replay checks pass on Windows PowerShell 5.1 |
-| **Peer-to-peer engine** ([src/PeerEngine.psm1](src/PeerEngine.psm1)): publish and import, own mailbox only | Built. Tested against fakes of two private mailboxes plus a shared folder, including randomised edit/delete/unshare sequences with random run order ([tests/Peer.Tests.ps1](tests/Peer.Tests.ps1)) |
-| Graph client ([src/GraphClient.psm1](src/GraphClient.psm1)), sign-in ([src/DeviceAuth.psm1](src/DeviceAuth.psm1)) | Built, **never run against a real tenant** |
-| Runner ([Sync-Contacts.ps1](Sync-Contacts.ps1)) and SharePoint store ([src/SharePointStore.psm1](src/SharePointStore.psm1)) | Built. SharePoint logic tested against a fake ([tests/SharePoint.Tests.ps1](tests/SharePoint.Tests.ps1)); **never run against real SharePoint or Graph** |
-| Export and analysis tools ([tools/](tools)) | Built; analysis tested on synthetic data, export **not run** against Graph |
+| Merge and decision logic ([src/ContactMerge.psm1](app/src/ContactMerge.psm1)) | Built. 38,507 randomised and replay checks pass on Windows PowerShell 5.1 |
+| **Peer-to-peer engine** ([src/PeerEngine.psm1](app/src/PeerEngine.psm1)): publish and import, own mailbox only | Built. Tested against fakes of two private mailboxes plus a shared folder, including randomised edit/delete/unshare sequences with random run order ([tests/Peer.Tests.ps1](tests/Peer.Tests.ps1)) |
+| Graph client ([src/GraphClient.psm1](app/src/GraphClient.psm1)), sign-in ([src/DeviceAuth.psm1](app/src/DeviceAuth.psm1)) | Built, **never run against a real tenant** |
+| Runner ([Sync-Contacts.ps1](app/Sync-Contacts.ps1)) and SharePoint store ([src/SharePointStore.psm1](app/src/SharePointStore.psm1)) | Built. SharePoint logic tested against a fake ([tests/SharePoint.Tests.ps1](tests/SharePoint.Tests.ps1)); **never run against real SharePoint or Graph** |
+| Export and analysis tools ([tools/](app/tools)) | Built; analysis tested on synthetic data, export **not run** against Graph |
 | End-to-end test against real mailboxes | **Needs rewriting** for the peer model |
 | Restore-from-backup script | **Not written**; backups are raw Graph JSON, restoring is manual |
 
@@ -46,32 +46,32 @@ Assumptions to confirm on the first live contact with Graph: default-folder look
 | Path | Purpose |
 |---|---|
 | `src/` | Modules: merge logic, storage, Graph client, engine |
-| `Sync-Contacts.ps1` | Run the sync by hand from your PC (publish + import, own mailbox only). Settings come from `config.json` (copy `config.example.json`; git-ignored) |
-| `Run-Sync.cmd`, `Turn-On-Live.cmd`, `Sync-Now.cmd`, `Turn-Off-Live.cmd`, `Sign-Out.cmd` | Double-click launchers for non-technical users: test run, allow real changes once, daily sync, switch real changes off (see the easy-mode appendix in GETTING-STARTED) |
-| `tools/` | `Export-Contacts.ps1`, `Analyze-Contacts.ps1` (first look at your data), `Grant-SiteAccess.ps1` (admin: give the app one site; list-only unless `-Grant`), `Build-Runbook.ps1` (bundles for Azure) |
-| `tests/` | `Run-Tests.ps1` (merge properties and Power Automate replays), `Peer.Tests.ps1` (the real engine, scenario by scenario), `Exhaustive.Tests.ps1` (every input of a finite domain for the per-contact decision; see [docs/PROOFS.md](docs/PROOFS.md)), `Properties.Tests.ps1` (random histories checked against rules R1-R10: isolation, dry-run purity, privacy, convergence, deletes, edit-beats-delete, damaged files; CI runs six seeds), `SharePoint.Tests.ps1`, `Engine.Tests.ps1` (superseded engine) |
-| `docs/` | [LOCAL](docs/LOCAL.md) (run by hand, start here), [USER-GUIDE](docs/USER-GUIDE.md) (for both of you), [WHY](docs/WHY.md), [SPEC](SPEC.md) |
+| `app/Sync-Contacts.ps1` | Run the sync by hand from your PC (publish + import, own mailbox only). Settings come from `config.json` (copy `config.example.json`; git-ignored) |
+| `Test-Sync.cmd` and `Sync-Now.cmd` (the only two you need day to day, in the main folder), and `app/Turn-On-Live.cmd`, `app/Turn-Off-Live.cmd`, `app/Sign-Out.cmd` | Double-click launchers for non-technical users: test run, allow real changes once, daily sync, switch real changes off (see the easy-mode appendix in GETTING-STARTED) |
+| `app/tools/` | `Export-Contacts.ps1`, `Analyze-Contacts.ps1` (first look at your data), `Grant-SiteAccess.ps1` (admin: give the app one site; list-only unless `-Grant`), `Build-Runbook.ps1` (bundles for Azure) |
+| `app/tests/` | `Run-Tests.ps1` (merge properties and Power Automate replays), `Peer.Tests.ps1` (the real engine, scenario by scenario), `Exhaustive.Tests.ps1` (every input of a finite domain for the per-contact decision; see [docs/PROOFS.md](app/docs/PROOFS.md)), `Properties.Tests.ps1` (random histories checked against rules R1-R10: isolation, dry-run purity, privacy, convergence, deletes, edit-beats-delete, damaged files; CI runs six seeds), `SharePoint.Tests.ps1`, `Engine.Tests.ps1` (superseded engine) |
+| `app/docs/` | [LOCAL](app/docs/LOCAL.md) (run by hand, start here), [USER-GUIDE](app/docs/USER-GUIDE.md) (for both of you), [WHY](app/docs/WHY.md), [SPEC](app/SPEC.md) |
 
 ## Run the tests (no installs)
 
 Open Windows PowerShell in this folder:
 
 ```powershell
-.\tests\Run-Tests.ps1
-.\tests\Peer.Tests.ps1
-.\tests\SharePoint.Tests.ps1
+.\app\tests\Run-Tests.ps1
+.\app\tests\Peer.Tests.ps1
+.\app\tests\SharePoint.Tests.ps1
 ```
 
-Both must end with `0 failed`. If scripts are blocked: `powershell -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1`.
+Both must end with `0 failed`. If scripts are blocked: `powershell -ExecutionPolicy Bypass -File .\app\tests\Run-Tests.ps1`.
 
 ## Next steps, in order
 
-Full commands are in [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md).
+Full commands are in [docs/GETTING-STARTED.md](app/docs/GETTING-STARTED.md).
 
 1. **Admin, once:** register the Entra app and grant it one SharePoint site (Parts 2 and 3).
-2. **Each PC:** get the code, copy `config.example.json` to `config.json` and fill it in (your address, your colleague's, the site, client id, tenant id).
+2. **Each PC:** get the code, copy `app/config.example.json` to `app/config.json` and fill it in (your address, your colleague's, the site, client id, tenant id).
 3. **Optional:** read-only export and analysis of your contacts (Part 4).
-4. **Each PC:** double-click `Run-Sync.cmd` for a dry-run (Part 5). It changes nothing.
+4. **Each PC:** double-click `Test-Sync.cmd` for a dry-run (Part 5). It changes nothing.
 5. Tag a throwaway `ZZ-Test` contact `Shared` and try a live run (Part 6).
 6. One week of dry-run, both of you sign off, then go live and complete the client checklist (Parts 7 to 9).
 

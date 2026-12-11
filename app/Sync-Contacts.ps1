@@ -45,7 +45,7 @@ $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 # (Defaults are set here, not in param(): on Windows PowerShell 5.1 $PSScriptRoot is empty in param defaults under -File.)
-if (-not $Config) { $Config = Join-Path $PSScriptRoot 'config.json' }
+if (-not $Config) { $Config = Join-Path $PSScriptRoot 'config.json'; $old = Join-Path $PSScriptRoot '..\config.json'; if (-not (Test-Path $Config) -and (Test-Path $old)) { $Config = $old } }   # settings file from before the app\ folder existed
 # Optional config.json: any setting not given on the command line is read from it. The command line always wins.
 if (Test-Path -LiteralPath $Config) {
   $cfg = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
@@ -59,7 +59,7 @@ if (Test-Path -LiteralPath $Config) {
     if ($pn -eq 'SitesSelected') { $SitesSelected = [bool]$prop.Value } elseif ($pn -eq 'MaxWrites') { $MaxWrites = [int]$prop.Value } else { Set-Variable -Name $pn -Value ([string]$prop.Value) }
   }
 }
-if (-not $DataDir) { $DataDir = Join-Path $PSScriptRoot 'data' }
+if (-not $DataDir) { $DataDir = Join-Path $PSScriptRoot 'data'; $oldData = Join-Path $PSScriptRoot '..\data'; if (-not (Test-Path $DataDir) -and (Test-Path $oldData)) { $DataDir = $oldData } }   # data folder from before the app\ folder existed
 if (-not $Me -or -not $Peer) { throw 'Say who you are and who your colleague is: -Me and -Peer, or "me" and "peer" in config.json.' }
 foreach ($m in 'ContactMerge', 'Store', 'DeviceAuth', 'GraphClient', 'SharePointStore', 'SyncEngine', 'PeerEngine') { Import-Module (Join-Path $PSScriptRoot "src\$m.psm1") -Force }
 
@@ -138,4 +138,5 @@ if ($result.Status -in 'ok', 'errors') {
   if ($result.Conflicts -gt 0) { Write-Host "   $($result.Conflicts) contact(s) were edited on both sides: see $DataDir\conflicts\open.md" -ForegroundColor Yellow }
   if ($result.Review -gt 0) { Write-Host "   $($result.Review) possible duplicate(s) need a person to look at them." -ForegroundColor Yellow }
 }
+Write-Host "   Full readable log of this run: $DataDir\logs\latest.txt"
 Write-Host '  ------------------------------------------------------------' -ForegroundColor Cyan

@@ -1,5 +1,7 @@
 # Getting started: everything in order
 
+> **Folder layout:** the main folder holds only `Test-Sync.cmd` and `Sync-Now.cmd` (double-click). Everything else lives in the `app` folder. Every PowerShell command in this guide is run **from inside the `app` folder** (`cd app`), and `config.json` goes in `app`.
+
 Do the parts in order. Parts marked **[admin]** need a Global Administrator (or the named role); everything else you each do for yourselves on your own PC.
 
 **What this is:** each of you runs one PowerShell command on your own PC. It publishes your `Shared` contacts to a file in a SharePoint document library, and imports your colleague's file into your own Contacts folder. Nobody's run ever touches the other person's mailbox. No Azure, no server, no installs.
@@ -118,7 +120,7 @@ Dry-run is the default: it shows what **would** happen to **your own** mailbox, 
 
 Tag one or two harmless test contacts first (see Part 6 below for how), or just run it on your real data to see the plan:
 
-First fill in your `config.json` (copy `config.example.json`, see the Appendix at the end): your address, your colleague's, the site, client id and tenant id. Then **double-click `Run-Sync.cmd`** (or run `.\Sync-Contacts.ps1` in PowerShell). That is the whole of Part 5. Colleague: same file with `me` and `peer` swapped.
+First fill in your `config.json` (copy `config.example.json`, see the Appendix at the end): your address, your colleague's, the site, client id and tenant id. Then **double-click `Test-Sync.cmd`** (or run `.\Sync-Contacts.ps1` in PowerShell). That is the whole of Part 5. Colleague: same file with `me` and `peer` swapped.
 
 Sign in as yourself when prompted. The first run creates a `data` folder next to the script with `control.json` set to dry-run.
 
@@ -165,7 +167,7 @@ Run the Part 5 command once or twice a day (each of you). Read `data\reports\dry
    { "enabled": true, "dryRun": false }
    ```
 
-   then runs the same thing as Part 5 with **`-Live`** added (double-click `Run-Sync.cmd` is not enough; run it from PowerShell, or from a Command Prompt as `Run-Sync.cmd -Live`):
+   then runs the same thing as Part 5 with **`-Live`** added (double-click `Test-Sync.cmd` is not enough; run it from PowerShell, or from a Command Prompt as `Test-Sync.cmd -Live`):
 
    ```powershell
    .\Sync-Contacts.ps1 -Live
@@ -246,13 +248,13 @@ When asking for help, send: the exact error text, the newest file in `data\audit
 - A restore-from-backup script.
 - Real-tenant verification of: sign-in with your app, the SharePoint grant and folder creation, writing the hidden sync ID to a contact, and what DELETE does to a contact (expected: moves to Deleted Items).
 
-Other documents: [README](../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (for both of you day to day), [WHY.md](WHY.md) (why this design).
+Other documents: [README](../../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (for both of you day to day), [WHY.md](WHY.md) (why this design).
 
 ---
 
 ## Appendix: save your settings in config.json
 
-Instead of typing the long command each time, copy `config.example.json` to `config.json` (same folder as `Sync-Contacts.ps1`), fill in your values, then run `.\Sync-Contacts.ps1` with no parameters, or double-click `Run-Sync.cmd` (add `-Live` when going live). Anything you type on the command line overrides the file. Allowed settings: `me`, `peer`, `sharePointSite`, `library`, `folder`, `exchangeDir`, `dataDir`, `tenant`, `clientId`, `maxWrites`, `sitesSelected`.
+Instead of typing the long command each time, copy `config.example.json` to `config.json` (same folder as `Sync-Contacts.ps1`), fill in your values, then run `.\Sync-Contacts.ps1` with no parameters, or double-click `Test-Sync.cmd` (add `-Live` when going live). Anything you type on the command line overrides the file. Allowed settings: `me`, `peer`, `sharePointSite`, `library`, `folder`, `exchangeDir`, `dataDir`, `tenant`, `clientId`, `maxWrites`, `sitesSelected`.
 
 `config.json` is git-ignored, so the addresses, client ID and tenant ID never go to the public repo. None of them is a password (this tool has no secret), but do not commit them anyway. Share the filled-in file with your colleague over Teams, changing `me` and `peer` for their copy.
 
@@ -266,10 +268,10 @@ All three work even when PowerShell scripts are blocked on the PC, because they 
 
 | Double-click | What it does |
 |---|---|
-| `Run-Sync.cmd` | **Test run.** Shows what would happen. Changes nothing. |
-| `Turn-On-Live.cmd` | **Once per PC**, after a test run looked right. Asks you to type `YES`. Allows real changes. |
-| `Sync-Now.cmd` | **The daily one.** Syncs for real (if Turn-On-Live was done; otherwise it is only a test run). |
-| `Turn-Off-Live.cmd` | Switches real changes off again. |
+| `Test-Sync.cmd` (main folder) | **Test run.** Shows what would happen. Changes nothing. |
+| `app\Turn-On-Live.cmd` | **Once per PC**, after a test run looked right. Asks you to type `YES`. Allows real changes. |
+| `Sync-Now.cmd` (main folder) | **The daily one.** Syncs for real (if Turn-On-Live was done; otherwise it is only a test run). |
+| `app\Turn-Off-Live.cmd` | Switches real changes off again. |
 
 When sign-in is needed, the window shows a box with the code, copies the code to the clipboard and opens the Microsoft page for you: the user pastes the code, signs in, and goes back to the window. Progress bars show while it reads and updates contacts, and a plain-English summary prints at the end. Technical details go to `data\last-run.json`.
 

@@ -177,9 +177,12 @@ function Invoke-PeerSync {
     if (-not $state.ContainsKey('published') -or $null -eq $state['published']) { $state['published'] = @{ sids = @(); hash = ''; generation = 0; unshared = @{}; deleted = @{} } }
     $pub = $state['published']; if ($null -eq $pub['unshared']) { $pub['unshared'] = @{} }; if (-not $pub.ContainsKey('deleted') -or $null -eq $pub['deleted']) { $pub['deleted'] = @{} }
 
-    Write-Host '>> Reading your contacts from Outlook...' -ForegroundColor Cyan
+    Write-Host "[1/5] Reading your contacts from Outlook ($Me)..." -ForegroundColor Cyan
     $listed = & $Client.ListAll 'A'; $own = @($listed); $script:PLogOwn = $own.Count
+    $nShared = @($own | Where-Object { Test-Shared $_ }).Count; $nPriv = @($own | Where-Object { $_['_private'] }).Count; $nLinked = @($own | Where-Object { $_['_syncId'] }).Count
     Write-Host "   Found $($own.Count) contact(s) in your Contacts folder."
+    Write-Host "     $nShared tagged 'Shared' (these are sent to your colleague), $nPriv marked Private (never sent), $($own.Count - $nShared) not shared."
+    if ($nLinked) { Write-Host "     $nLinked already linked to your colleague's copies." }
     $mine = @{}                                      # sid -> my item
     foreach ($it in $own) {
       $sid = $it['_syncId']; if (-not $sid) { continue }
@@ -188,11 +191,11 @@ function Invoke-PeerSync {
     }
 
     # ---- peer snapshot (never trusted blindly)
-    Write-Host ">> Reading $Peer's shared file from the exchange location..." -ForegroundColor Cyan
+    Write-Host "[2/5] Reading $Peer's shared file from SharePoint/the exchange location..." -ForegroundColor Cyan
     $text = & $Exchange.GetText "snapshot-$Peer.json"
     if (-not $text) { Add-PAudit @{ action = 'peer-snapshot-missing' }; Write-Host '   No file from your colleague yet (they have not published).' }
     else {
-      try { $peerSnap = Read-Snapshot $text $Peer; $summary.PeerGeneration = $peerSnap.Generation }
+      try { $peerSnap = Read-Snapshot $text $Peer; $summary.PeerGeneration = $peerSnap.Generation; Write-Host "   Found it: version $($peerSnap.Generation), $(@($peerSnap.Contacts.Keys).Count) shared contact(s), checksum OK." }
       catch { Add-PAudit @{ action = "peer-snapshot-REJECTED:$($_.Exception.Message)" }; $summary.Status = 'peer-snapshot-invalid' }
     }
 
@@ -220,7 +223,7 @@ function Invoke-PeerSync {
     foreach ($k in $state.pairs.Keys) { $sids[$k] = $true }
     if ($peerSnap) { foreach ($k in $peerSnap.Contacts.Keys) { if (-not $review.ContainsKey($k)) { $sids[$k] = $true } } }
 
-    Write-Host '>> Working out what needs to change in YOUR mailbox...' -ForegroundColor Cyan
+    Write-Host '[3/5] Comparing your contacts with your colleague''s, one by one...' -ForegroundColor Cyan
     # ---- plan (my mailbox only)
     $plans = @()
     foreach ($sid in @($sids.Keys)) {
@@ -278,7 +281,13 @@ function Invoke-PeerSync {
       Add-PAudit @{ action = 'ABORT:write-cap-exceeded'; planned = $summary.Planned; cap = $MaxWrites }; $summary.Status = 'aborted-write-cap'; return $summary
     }
 
-    Write-Host "   $($summary.Planned) change(s) planned for your mailbox."
+    $kc = @{ create = 0; edit = 0; delete = 0; link = 0 }
+    foreach ($pl in $plans) { foreach ($o in $pl.Ops) { if ($o.Kind -eq 'create') { $kc.create++ } elseif ($o.Kind -eq 'delete') { $kc.delete++ } elseif ($o.Fields.Count) { $kc.edit++ } else { $kc.link++ } } }
+    $nConf = 0; foreach ($pl in $plans) { $nConf += @($pl.Result.Conflicts).Count }
+    Write-Host "   Compared $(@($plans).Count) contact(s). $($summary.Planned) change(s) $(if ($dry) { 'WOULD be' } else { 'are' }) needed in YOUR mailbox:"
+    Write-Host "     $($kc.create) to add from your colleague, $($kc.edit) to update, $($kc.delete) to delete$(if ($kc.link) { ", $($kc.link) to link with your colleague's copy (no visible change)" }). Everything else already matches."
+    if ($nConf) { Write-Host "     $nConf field(s) were edited on both sides and need a person to choose (see the conflicts list)." -ForegroundColor Yellow }
+    if ($review.Count) { Write-Host "     $($review.Count) possible duplicate(s) were left alone for a person to check." -ForegroundColor Yellow }
     # ---- backup: always before live writes; in dry-run at most every 12h
     $lastB = Get-StoreJson $Store 'backups/last.json'
     $needBackup = if ($dry) { (-not $lastB) -or (((Get-Date).ToUniversalTime() - [datetime]::Parse($lastB['ts']).ToUniversalTime()).TotalHours -ge 12) } else { $summary.Planned -gt 0 }
@@ -289,6 +298,7 @@ function Invoke-PeerSync {
     }
 
     # ---- execute
+    Write-Host "[4/5] $(if ($dry) { 'TEST RUN: pretending to apply the changes (nothing is written)...' } else { 'Applying the changes to your Outlook contacts...' })" -ForegroundColor Cyan
     $pi = 0; $ptotal = @($plans).Count
     foreach ($plan in $plans) {
       $pi++; if ($ptotal -gt 0) { Write-Progress -Activity $(if ($dry) { 'Checking what would change (nothing is being changed)' } else { 'Updating your contacts' }) -Status "$pi of $ptotal" -PercentComplete ([int](100 * $pi / $ptotal)) }
@@ -367,7 +377,7 @@ function Invoke-PeerSync {
       foreach ($c in $open) { $md += "`n- **$($c.name)**, $(Format-FieldLabel $c.field): yours = $(Format-FieldValue $c.field $c.mine), your colleague's = $(Format-FieldValue $c.field $c.theirs)" + $(if ($c.ContainsKey('firstSeen')) { " (open since $(([datetime]$c.firstSeen).ToLocalTime().ToString('yyyy-MM-dd HH:mm')))" } else { '' }) }
       & $Store.PutText 'conflicts/open.md' $md
 
-      Write-Host '>> Publishing your shared contacts for your colleague...' -ForegroundColor Cyan
+      Write-Host '[5/5] Publishing your shared contacts so your colleague can read them...' -ForegroundColor Cyan
     # ---- publish my snapshot (only if the run was healthy)
       if ($summary.Status -in 'ok', 'peer-snapshot-invalid') {
         $finalList = & $Client.ListAll 'A'
@@ -399,6 +409,11 @@ function Invoke-PeerSync {
   finally {
     if (@($script:PAudit | Where-Object { $_.action -ne 'no-changes' }).Count) {
       & $Store.PutText "audit/$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))-$RunId.jsonl" ((@($script:PAudit | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 5 }) -join "`n") + "`n")
+    }
+    if ($summary.Status -ne 'locked') {
+      $shown = @(@($chg) + @($sent) | Where-Object { $_ })
+      if ($shown.Count) { Write-Host ''; Write-Host 'WHAT HAPPENED, contact by contact:' -ForegroundColor White; foreach ($l in $shown) { $c = if ("$l" -match '^\s*(CREATED|EDITED|DELETED|LINKED|SHARE|EDIT|DELETE)') { 'Green' } elseif ("$l" -match 'KEPT|CONFLICT|FAILED|WOULD') { 'Yellow' } else { 'Gray' }; Write-Host "$l" -ForegroundColor $c } }
+      else { Write-Host ''; Write-Host 'Nothing needed to change: your contacts and your colleague''s already match.' -ForegroundColor Green }
     }
     if ($summary.Status -ne 'locked') { try { Write-RunLog $Store $Me $Peer $summary $dry $chg $open $wc $review $peerSnap $script:PLogOwn $pubCount $sent } catch { Write-Warning "Could not write the readable log: $($_.Exception.Message)" } }
     & $Store.Unlock 'run.lock'
