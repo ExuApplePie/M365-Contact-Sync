@@ -21,6 +21,7 @@ jobs:
           .\tests\Run-Tests.ps1 -Iterations 2000
           .\tests\Peer.Tests.ps1
           .\tests\SharePoint.Tests.ps1
+          .\tests\Exhaustive.Tests.ps1
   properties:
     runs-on: windows-latest
     strategy:
