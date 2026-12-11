@@ -121,7 +121,7 @@ switch ($result.Status) {
 if ($result.Mode -eq 'dry-run') { Write-Host "DRY RUN: nothing was changed or published. Report: $DataDir\reports\dry-run-latest.json" -ForegroundColor Green }
 if ($result.Published) { Write-Host 'Published your shared contacts for your colleague.' -ForegroundColor Green }
 if ($result.Conflicts -gt 0) { Write-Host "$($result.Conflicts) conflict(s): see $DataDir\conflicts\open.md" -ForegroundColor Yellow }
-if ($result.Review -gt 0) { Write-Host "$($result.Review) contact(s) need a human decision (possible duplicates): see the newest audit file." -ForegroundColor Yellow }
+if ($result.Review -gt 0) { Write-Host "$($result.Review) possible duplicate(s) were left alone: merge each by hand in Outlook, or mark your existing copy as Shared so it gets linked. Names are in $DataDir\logs\latest.txt." -ForegroundColor Yellow }
 
 # ---- plain-English summary
 Write-Host ''
@@ -136,7 +136,7 @@ if ($result.Status -in 'ok', 'errors') {
     if ($result.Published) { Write-Host '   Your shared contacts were published for your colleague.' }
   }
   if ($result.Conflicts -gt 0) { Write-Host "   $($result.Conflicts) contact(s) were edited on both sides: see $DataDir\conflicts\open.md" -ForegroundColor Yellow }
-  if ($result.Review -gt 0) { Write-Host "   $($result.Review) possible duplicate(s) need a person to look at them." -ForegroundColor Yellow }
+  if ($result.Review -gt 0) { Write-Host "   $($result.Review) possible duplicate(s): merge each by hand in Outlook, or mark your existing copy as Shared so it gets linked." -ForegroundColor Yellow }
 }
 Write-Host "   Full readable log of this run: $DataDir\logs\latest.txt"
 Write-Host '  ------------------------------------------------------------' -ForegroundColor Cyan

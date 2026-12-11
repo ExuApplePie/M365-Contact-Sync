@@ -289,7 +289,7 @@ Start with one `ZZ-Test One` contact (with an email address and a company) tagge
 
 **A duplicate that is already tagged.** Before the first sync, on B create `ZZ-Test One` yourself with the **same email** and tag it `Shared`. Sync A, then B. The two are recognised as the same person and **linked, not duplicated**.
 
-**A duplicate that is not tagged.** On B create a contact with the same email but **without** the `Shared` tag. After syncing it is **not merged and not touched**: it is counted as "possible duplicate" in the summary and listed in the newest file in `data\audit\`. Merge such contacts by hand in Outlook.
+**A duplicate that is not tagged.** On B create a contact with the same email but **without** the `Shared` tag. After syncing it is **not merged and not touched**: it is counted as "possible duplicate" in the summary and listed in the newest file in `data\audit\`. Either merge such contacts by hand in Outlook, or add the `Shared` category to your existing copy, and the next sync links it with your colleague's copy. The names are in `data\logs\latest.txt`.
 
 **Stop sharing one contact.** Add the Outlook **Private** flag to `ZZ-Test One` on A (or remove the `Shared` tag). After syncing, B keeps its copy but it is no longer linked or tagged.
 

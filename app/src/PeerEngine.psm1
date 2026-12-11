@@ -158,7 +158,7 @@ function Write-RunLog($Store, [string]$Me, [string]$Peer, $Summary, [bool]$Dry, 
   if ($Dry -and @($WouldConflict).Count) { [void]$L.Add("  Conflicts this test run found (would be recorded on a live run):"); foreach ($c in $WouldConflict) { [void]$L.Add("    $($c.name), $(Format-FieldLabel $c.field)") } }
   [void]$L.Add('')
   [void]$L.Add("POSSIBLE DUPLICATES NEEDING A PERSON ($(@($Review.Keys).Count))  (left untouched)")
-  if (@($Review.Keys).Count) { foreach ($k in $Review.Keys) { [void]$L.Add("  $(if ($PeerSnap -and $PeerSnap.Contacts.ContainsKey($k)) { Get-ContactName $PeerSnap.Contacts[$k] } else { $k }): looks like a contact you already have that is not marked Shared. Merge them by hand in Outlook.") } } else { [void]$L.Add('  (none)') }
+  if (@($Review.Keys).Count) { foreach ($k in $Review.Keys) { [void]$L.Add("  $(if ($PeerSnap -and $PeerSnap.Contacts.ContainsKey($k)) { Get-ContactName $PeerSnap.Contacts[$k] } else { $k }): looks like a contact you already have that is not marked Shared. Either merge the two by hand in Outlook, or mark your existing copy as Shared (add the Shared category) and the next sync will link it with your colleague's copy.") } } else { [void]$L.Add('  (none)') }
   [void]$L.Add('')
   [void]$L.Add('This file lists contact names, so keep it private. Technical details: audit\ folder and last-run.json.')
   $text = ($L -join "`r`n") + "`r`n"
@@ -304,7 +304,7 @@ function Invoke-PeerSync {
     Write-Host "   Compared $(@($plans).Count) contact(s). $($summary.Planned) change(s) $(if ($dry) { 'WOULD be' } else { 'are' }) needed in YOUR mailbox:"
     Write-Host "     $($kc.create) to add from your colleague, $($kc.edit) to update, $($kc.delete) to delete$(if ($kc.link) { ", $($kc.link) to link with your colleague's copy (no visible change)" }). Everything else already matches."
     if ($nConf) { Write-Host "     $nConf field(s) were edited on both sides and need a person to choose (see the conflicts list)." -ForegroundColor Yellow }
-    if ($review.Count) { Write-Host "     $($review.Count) possible duplicate(s) were left alone for a person to check." -ForegroundColor Yellow }
+    if ($review.Count) { Write-Host "     $($review.Count) possible duplicate(s) were left alone: merge each by hand in Outlook, or mark your existing copy as Shared so it gets linked (see the log for names)." -ForegroundColor Yellow }
     # ---- backup: always before live writes; in dry-run at most every 12h
     $lastB = Get-StoreJson $Store 'backups/last.json'
     $needBackup = if ($dry) { (-not $lastB) -or (((Get-Date).ToUniversalTime() - [datetime]::Parse($lastB['ts']).ToUniversalTime()).TotalHours -ge 12) } else { $summary.Planned -gt 0 }
