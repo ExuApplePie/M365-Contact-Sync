@@ -15,11 +15,11 @@ Double-click **Contact-Sync** (Settings has a button that puts an icon on your d
 | **Sync automatically** is on | What you save is sent straight away. About once a minute it looks for changes from your colleague, and every 5 minutes for changes you made in Outlook or on your phone | Windows starts a sync every 3 hours while you are logged on, even if the app is closed. If the PC was off or asleep, it runs soon after |
 | **Sync automatically** is off | What you save in the app is sent straight away. For everything else you see **new** next to Sync, and nothing changes until you press the button | Nothing |
 
-By itself it only adds and updates, at most 20 contacts at a time, and removes contacts you marked for deletion yourself. Deletes made by your colleague always wait on the **Deletes** page. Questions and anything unusual wait too, and you get a message. When a save is sent, your other edits to shared contacts go with it. The switch is at the bottom left. A small window may flash briefly when the 3-hourly sync starts.
+By itself it only adds and updates, at most 20 contacts at a time, and removes contacts you marked for deletion yourself. Deletes made by your colleague always wait on the **Deletes** page. Questions and anything unusual wait too, and you get a message. When a save is sent, your other edits to shared contacts go with it. The switch is at the bottom left.
 
 ## Manage your contacts
 
-The **Contacts** page shows everyone in your main Outlook Contacts folder. You can search by name, company, email address or phone number.
+The **Contacts** page shows everyone in your main Outlook Contacts folder. You can search by name, company, email address or phone number. The list opens at once from a saved copy; changes made in Outlook appear a few seconds later. The very first time it has to be read from Outlook, which takes longer.
 
 - **Share:** switch on **Shared** next to a name, as many as you like, then press **Save**. This is the same as giving the contact the category `Shared` in Outlook.
 - **Edit or add:** click a name, or press **New contact**. It is saved in your Outlook straight away, and changes to shared contacts are sent at once. Your colleague gets them within a minute or two if their app is open with automatic sync on, otherwise at their next sync.

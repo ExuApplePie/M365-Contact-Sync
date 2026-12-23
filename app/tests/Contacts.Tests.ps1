@@ -6,7 +6,7 @@ $w = New-World; $f = Join-Path $w.dirA 'change.json'
 $global:InnerGet = $w.cA.Get; $w.cA.Get = { param($s, $id) $c = & $global:InnerGet $s $id; if ($c) { $b = ConvertTo-GraphBody $c; $b['id'] = $c['_id']; if ($c['_syncId']) { $b['singleValueExtendedProperties'] = @(@{ id = 'String {b6c1f1a2-7d34-4a58-9e0f-3c2d8a5e1f90} Name ContactSyncId'; value = $c['_syncId'] }) }; $c['_raw'] = $b }; $c }
 $global:InnerPatch = $w.cA.Patch; $w.cA.Patch = { param($s, $id, $c, $fl, $et, $d) $r = & $global:InnerPatch $s $id $c $fl $et $d; $r['_syncId'] = ''; $r['_private'] = $false; $r }      # as the real service may answer
 function Do-It($ch) { [IO.File]::WriteAllText($f, ($ch | ConvertTo-Json -Depth 6)); try { Invoke-ContactsRun -Client $w.cA -Store $w.sA -ChangeFile $f; $r = Get-StoreJson $w.sA 'reports/contacts-result.json'; $r['error'] = ''; $r } catch { @{ error = $_.Exception.Message; rows = @(); removed = @(); failed = @() } } }
-function Rows { Invoke-ContactsRun -Client $w.cA -Store $w.sA -List; $r = @{}; foreach ($x in @((Get-StoreJson $w.sA 'reports/contacts.json').items)) { $r[$x.name] = $x }; $r }
+function Rows { Invoke-ContactsRun -Client $w.cA -Store $w.sA -List; $r = @{}; foreach ($x in (Read-ContactView $w.sA.Root '')) { $r[$x.name] = ConvertTo-Hashtable $x }; $r }
 function Save($name, $fields, $share = $null) { $x = (Rows)[$name]; $b = @{}; foreach ($k in $fields.Keys) { $b[$k] = $x.fields[$k] }; Do-It @{ op = 'save'; id = $x.id; fields = $fields; before = $b; share = $share } }
 
 Check ((Rows).Count -eq 0) 'an empty mailbox gives an empty list'

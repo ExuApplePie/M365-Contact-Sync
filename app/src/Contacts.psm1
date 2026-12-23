@@ -1,6 +1,6 @@
 # Manage my own contacts from the window: list, add, edit, share, delete. MY mailbox only; the colleague gets shared changes through the next sync.
 Set-StrictMode -Version 2.0
-foreach ($m in 'ContactMerge', 'Store', 'PeerEngine') { Import-Module (Join-Path $PSScriptRoot "$m.psm1") }
+foreach ($m in 'ContactMerge', 'Store', 'PeerEngine', 'Cache') { Import-Module (Join-Path $PSScriptRoot "$m.psm1") }
 $script:Text  = @('displayName', 'givenName', 'surname', 'companyName', 'jobTitle', 'department', 'mobilePhone', 'businessHomePage', 'personalNotes')
 $script:Lists = @('emailAddresses', 'businessPhones', 'homePhones')
 $script:Parts = @('street', 'city', 'state', 'postalCode', 'countryOrRegion')
@@ -17,7 +17,7 @@ function ConvertTo-PersonRow($C) {
   $f = @{}; foreach ($k in $script:Text) { $f[$k] = [string]$C[$k] }; foreach ($k in $script:Lists) { $f[$k] = @(@($C[$k]) | Where-Object { $_ } | ForEach-Object { [string]$_ }) }; $f['businessAddress'] = ConvertTo-AddressParts ([string]$C['businessAddress'])
   $w = @($name -split '[\s,.@]+' | Where-Object { $_ }); $ini = if ($w.Count -gt 1) { $w[0].Substring(0, 1) + $w[-1].Substring(0, 1) } elseif ($w.Count) { $w[0].Substring(0, 1) } else { '?' }
   $phones = @(@($f.mobilePhone) + $f.businessPhones + $f.homePhones | Where-Object { $_ })
-  @{ id = [string]$C['_id']; name = $name; initials = $ini.ToUpper(); shared = $shared; canShare = (-not $private -and -not $going); linked = [bool]$C['_syncId']; going = $going
+  @{ id = [string]$C['_id']; etag = [string]$C['_etag']; name = $name; initials = $ini.ToUpper(); shared = $shared; canShare = (-not $private -and -not $going); linked = [bool]$C['_syncId']; going = $going
      line = (@($f.jobTitle, $f.companyName, $(@($f.emailAddresses) + $phones | Select-Object -First 1)) | Where-Object { $_ -and $_ -ne $name }) -join '  |  '
      badge = $(if ($going) { 'Deleted at the next sync' } elseif ($private) { 'Private in Outlook' } else { '' })
      search = ((@($name, $f.givenName, $f.surname, $f.companyName, $f.jobTitle, $f.department) + $f.emailAddresses) -join ' ').ToLowerInvariant(); digits = (@($phones | ForEach-Object { $_ -replace '\D', '' }) -join ' '); fields = $f }
@@ -77,11 +77,28 @@ function Invoke-ContactChange($Client, $Store, $Change) {
   $out
 }
 
-# -List writes reports/contacts.json, a change file is carried out and reports/contacts-result.json tells what became of it. The window deletes both after reading.
-function Invoke-ContactsRun($Client, $Store, [switch]$List, [string]$ChangeFile) {
-  if ($List) { $all = & $Client.ListAll 'A'; $rows = @(@($all) | Where-Object { $_ } | ForEach-Object { ConvertTo-PersonRow $_ }); & $Store.PutText 'reports/contacts.json' (@{ items = $rows } | ConvertTo-Json -Depth 6 -Compress); return }
+# The list as the window shows it, kept (encrypted) so that the page opens at once. Left alone when nothing changed, so the window can see that from the file.
+function Read-ContactView([string]$DataDir, [string]$Me) { $v = Read-Cache (Join-Path $DataDir 'contacts-view.cache') "1|$Me"; if ($v) { , @(@($v.items) | Where-Object { $_ }) } else { $null } }
+function Save-ContactView([string]$DataDir, [string]$Me, $Rows) { if (-not (Write-Cache (Join-Path $DataDir 'contacts-view.cache') "1|$Me" @{ items = @($Rows) })) { throw 'The list of contacts could not be saved on this PC. Please try again.' } }
+function Update-ContactView([string]$DataDir, [string]$Me, $Result) {      # after a change: the next start must not show what it was before
+  $old = Read-ContactView $DataDir $Me; if ($null -eq $old) { return }
+  $gone = @{}; foreach ($i in @($Result.removed)) { $gone[[string]$i] = 1 }; foreach ($r in @($Result.rows)) { $gone[[string]$r.id] = 1 }
+  try { Save-ContactView $DataDir $Me (@($old | Where-Object { -not $gone.ContainsKey([string]$_.id) }) + @($Result.rows)) } catch { [IO.File]::Delete((Join-Path $DataDir 'contacts-view.cache')) }
+}
+
+function Test-SameView($A, $B) {
+  if (@($A).Count -ne @($B).Count) { return $false }; $tags = @{}; foreach ($x in @($A)) { $tags[[string]$x.id] = [string]$x.etag }
+  foreach ($x in @($B)) { if (-not $x.etag -or $tags[[string]$x.id] -cne [string]$x.etag) { return $false } }; $true
+}
+
+# -List brings the saved list up to date. A change file is carried out and reports/contacts-result.json tells what became of it; the window deletes both after reading.
+function Invoke-ContactsRun($Client, $Store, [switch]$List, [string]$ChangeFile, [string]$Me) {
+  if ($List) {
+    $all = & $Client.ListAll 'A'; $rows = @(@($all) | Where-Object { $_ } | ForEach-Object { ConvertTo-PersonRow $_ }); $old = Read-ContactView $Store.Root $Me
+    if ($null -eq $old -or -not (Test-SameView $old $rows)) { Save-ContactView $Store.Root $Me $rows }; return
+  }
   $text = [IO.File]::ReadAllText($ChangeFile); [IO.File]::Delete($ChangeFile); $change = ConvertTo-Hashtable ($text | ConvertFrom-Json)
   if (-not (& $Store.Lock 'run.lock' 30)) { throw 'A sync is running right now, probably the automatic one. Try again in a minute.' }
-  try { $r = Invoke-ContactChange $Client $Store $change; & $Store.PutText 'reports/contacts-result.json' ($r | ConvertTo-Json -Depth 7 -Compress) } finally { & $Store.Unlock 'run.lock' }
+  try { $r = Invoke-ContactChange $Client $Store $change; & $Store.PutText 'reports/contacts-result.json' ($r | ConvertTo-Json -Depth 7 -Compress); Update-ContactView $Store.Root $Me $r } finally { & $Store.Unlock 'run.lock' }
 }
-Export-ModuleMember -Function ConvertTo-PersonRow, Invoke-ContactChange, Invoke-ContactsRun
+Export-ModuleMember -Function ConvertTo-PersonRow, Invoke-ContactChange, Invoke-ContactsRun, Read-ContactView

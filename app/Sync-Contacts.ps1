@@ -119,7 +119,7 @@ if ($DisarmLive) {
   Set-StoreJson $store 'control.json' @{ enabled = $true; dryRun = $true }; Write-Host 'Live runs are switched OFF. Sync-Now.cmd will only do a dry-run.' -ForegroundColor Green; return
 }
 
-if ($SignOut) { Disconnect-Delegated (Join-Path $DataDir 'auth.cache'); Write-Host 'Saved sign-in removed. You will be asked to sign in next time.' -ForegroundColor Green; return }
+if ($SignOut) { Disconnect-Delegated (Join-Path $DataDir 'auth.cache'); Import-Module (Join-Path $PSScriptRoot 'src\Cache.psm1'); Clear-ContactCache $DataDir; Write-Host 'Saved sign-in removed. You will be asked to sign in next time.' -ForegroundColor Green; return }
 
 $scope = 'https://graph.microsoft.com/Contacts.ReadWrite offline_access'
 if ($SharePointSite) {
@@ -131,7 +131,7 @@ if ($SharePointSite) {
 Write-Host ('=== contact-sync: ' + $(if ($Live) { 'LIVE RUN (will change your mailbox if control.json allows)' } else { 'DRY RUN (changes nothing)' }) + ' ===') -ForegroundColor White
 $who = Connect-Delegated -Tenant $Tenant -ClientId $ClientId -Scope $scope -CachePath (Join-Path $DataDir 'auth.cache') -NoPrompt:($Auto -or $SendOnly -or $Quiet)
 if ($who.Upn -ne $Me -and $who.Mail -ne $Me) { throw "You signed in as $($who.Upn) but -Me is $Me. Sign in as yourself." }
-$client = New-GraphClient -Token { Get-DelegatedAccessToken } -MailboxA $Me   # single mailbox: yours. The colleague's mailbox is not reachable from here.
+$client = New-GraphClient -Token { Get-DelegatedAccessToken } -MailboxA $Me -CachePath (Join-Path $DataDir 'contacts.cache')   # single mailbox: yours. The colleague's mailbox is not reachable from here.
 $exchange = if ($SharePointSite) { New-SharePointStore -SiteUrl $SharePointSite -Library $Library -Folder $Folder -Token { Get-DelegatedAccessToken } } else { New-FileStore $ExchangeDir }
 
 if ($Reconcile) {

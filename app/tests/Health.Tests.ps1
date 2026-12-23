@@ -20,7 +20,7 @@ Put 0.2 @{ kind = 'auto'; status = 'errors'; failed = 2 }; Check (@(Iss)[0].id -
 Fresh; Put 1 @{ kind = 'auto'; status = 'ok' }; $n = Get-Notice (Get-Health $st) (Iss $now.AddDays(-9).ToString('o')) @(); Check ($n.key -eq 'peer-silent' -and $n.hours -eq 168) 'a silent colleague: once a week'
 Check ((Get-Notice (Get-Health $st) (Iss) @('1 delete(s) waiting')).text -match 'waiting') 'something to decide: notification'
 $t = ConvertTo-TaskSummary 'Ready' (Get-Date) (Get-Date).AddHours(2) 0 $PSCommandPath; Check ($t.works -and -not @(Iss '' $t).Count) 'scheduled task in order'
-Check (@(Iss '' (ConvertTo-TaskSummary 'Disabled' $null $null 0 $PSCommandPath))[0].id -eq 'task' -and (ConvertTo-TaskSummary 'Ready' ([datetime]'1999-11-30') (Get-Date) 0 'C:\gone\x.ps1').moved) 'a disabled or lost scheduled task is noticed'
+Check (@(Iss '' (ConvertTo-TaskSummary 'Disabled' $null $null 0 $PSCommandPath))[0].id -eq 'task' -and (ConvertTo-TaskSummary 'Ready' ([datetime]'1999-11-30') (Get-Date) 0 'C:\gone\x.ps1').moved -and (ConvertTo-TaskSummary 'Ready' $null (Get-Date) 0 $PSCommandPath 'powershell.exe').old -and -not $t.old) 'a disabled or lost scheduled task is noticed'
 
 # notifications do not nag
 $dd = $st.Root; Check ((Test-NoticeDue $dd 'a') -and -not (Test-NoticeDue $dd 'a') -and (Test-NoticeDue $dd 'b') -and -not (Test-NoticeDue $dd 'a') -and (Test-NoticeDue $dd 'peer-silent' 168)) 'the same notification is not repeated, also when two take turns'

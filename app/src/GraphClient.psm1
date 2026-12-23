@@ -2,6 +2,7 @@
 # Returns a hashtable of scriptblocks (ListAll, Delta, Get, Create, Patch, Delete, SendMail) so the engine can be tested against a fake.
 # UNVERIFIED against a live tenant until the ZZ-Test end-to-end run (see SPEC.md).
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Cache.psm1')
 # Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
@@ -52,27 +53,31 @@ function Invoke-GraphRest([string]$Method, [string]$Uri, [scriptblock]$Token, $B
 # Graph leaves out properties that are empty, and StrictMode throws on a missing property: read them safely.
 function Get-Prop($o, [string]$name) { if ($null -ne $o -and $o.PSObject.Properties[$name]) { $o.$name } else { $null } }
 
+# Runs for every contact at every sync: plain loops over one lookup table, because pipelines and function calls are slow in Windows PowerShell.
 function ConvertFrom-GraphContact($g) {
-  $c = @{ _id = (Get-Prop $g 'id'); _etag = (Get-Prop $g '@odata.etag'); _created = [string](Get-Prop $g 'createdDateTime'); _modified = [string](Get-Prop $g 'lastModifiedDateTime')
-          _syncId = ''; _private = $false; _raw = $g; _emailNames = @{} }
-  foreach ($f in $script:Scalars) { $c[$f] = if ($g.PSObject.Properties[$f] -and $null -ne $g.$f) { [string]$g.$f } else { '' } }
-  $c['birthday'] = if ($g.PSObject.Properties['birthday'] -and $g.birthday) { ([string]$g.birthday).Substring(0, 10) } else { '' }
+  $p = @{}; foreach ($x in $g.PSObject.Properties) { $p[$x.Name] = $x.Value }
+  $names = @{}
+  $c = @{ _id = $p['id']; _etag = $p['@odata.etag']; _created = [string]$p['createdDateTime']; _modified = [string]$p['lastModifiedDateTime']; _syncId = ''; _private = $false; _raw = $g; _emailNames = $names }
+  foreach ($f in $script:Scalars) { $c[$f] = [string]$p[$f] }
+  $c['birthday'] = if ($p['birthday']) { ([string]$p['birthday']).Substring(0, 10) } else { '' }
   foreach ($f in $script:Sets) {
-    $v = if ($g.PSObject.Properties[$f]) { @($g.$f) } else { @() }
-    if ($f -eq 'emailAddresses') {
-      $c[$f] = @($v | Where-Object { $_ -and (Get-Prop $_ 'address') } | ForEach-Object { $c['_emailNames'][([string]$_.address).ToLowerInvariant()] = [string](Get-Prop $_ 'name'); [string]$_.address })
-    } else { $c[$f] = @($v | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
+    $l = New-Object System.Collections.ArrayList
+    foreach ($v in @($p[$f])) {
+      if (-not $v) { continue }
+      if ($f -ne 'emailAddresses') { [void]$l.Add([string]$v); continue }
+      $address = [string](Get-Prop $v 'address'); if ($address) { $names[$address.ToLowerInvariant()] = [string](Get-Prop $v 'name'); [void]$l.Add($address) }
+    }
+    $c[$f] = $l.ToArray()
   }
   foreach ($f in $script:Addresses) {
-    $a = if ($g.PSObject.Properties[$f]) { $g.$f } else { $null }
-    $parts = [ordered]@{}; foreach ($k in 'street', 'city', 'state', 'postalCode', 'countryOrRegion') { $parts[$k] = [string](Get-Prop $a $k) }
-    $c[$f] = if (@($parts.Values | Where-Object { $_ }).Count) { ($parts | ConvertTo-Json -Compress) } else { '' }
+    $c[$f] = ''; $a = $p[$f]; if ($null -eq $a) { continue }
+    $has = @{}; $any = $false; foreach ($x in $a.PSObject.Properties) { $has[$x.Name] = [string]$x.Value }
+    $parts = [ordered]@{}; foreach ($k in 'street', 'city', 'state', 'postalCode', 'countryOrRegion') { $parts[$k] = [string]$has[$k]; if ($parts[$k]) { $any = $true } }
+    if ($any) { $c[$f] = ($parts | ConvertTo-Json -Compress) }
   }
-  if ($g.PSObject.Properties['singleValueExtendedProperties']) {
-    foreach ($e in @($g.singleValueExtendedProperties)) {
-      if ($e.id -eq $script:SyncIdProp) { $c['_syncId'] = [string]$e.value }
-      elseif ($e.id -eq $script:PrivateProp) { $c['_private'] = ("$($e.value)" -eq 'true') }
-    }
+  foreach ($e in @($p['singleValueExtendedProperties'])) {
+    if (-not $e) { continue }
+    if ($e.id -eq $script:SyncIdProp) { $c['_syncId'] = [string]$e.value } elseif ($e.id -eq $script:PrivateProp) { $c['_private'] = ("$($e.value)" -eq 'true') }
   }
   $c
 }
@@ -122,16 +127,46 @@ function Get-ContactDelta([string]$side, [string]$link) {
   @{ Changed = $changed; Removed = $removed; Link = $newLink }
 }
 
+# ---- reading all contacts. $OnPage gets every page of raw answers.
+function Read-Pages([string]$Url, [scriptblock]$OnPage) { while ($Url) { $d = Invoke-GraphRest GET $Url $script:Ctx.Token; . $OnPage @($d.value); $Url = Get-Prop $d '@odata.nextLink' } }
+function Read-AllRaw([string]$Base) {
+  $all = New-Object System.Collections.ArrayList
+  Read-Pages "$Base`?`$top=100&`$select=$script:Select&$script:ExpandQ" { param($page) foreach ($g in $page) { if ($g) { [void]$all.Add($g) } }; Write-Progress -Activity 'Reading your contacts from Outlook' -Status "$($all.Count) read so far" }
+  Write-Progress -Activity 'Reading your contacts from Outlook' -Completed
+  , $all.ToArray()
+}
+# With a cache: ask only for every contact's version (its etag, which Outlook changes at every edit), then fetch just the contacts whose version is not the cached one.
+# $null = this does not pay or the cache cannot be trusted, read everything.
+function Read-ChangedRaw([string]$Base, [string]$User, $Cached) {
+  if (-not $Cached -or ([DateTime]::UtcNow - ([datetime]$Cached.full).ToUniversalTime()).TotalDays -gt 7) { return $null }      # once a week everything is read again, just in case
+  $old = @{}; foreach ($g in @($Cached.items)) { if ($g) { $old[[string]$g.id] = $g } }
+  $now = New-Object System.Collections.ArrayList; Read-Pages "$Base`?`$top=1000&`$select=id" { param($page) foreach ($g in $page) { if ($g) { [void]$now.Add($g) } } }
+  $stale = @{}; foreach ($g in $now) { $id = [string]$g.id; $tag = [string](Get-Prop $g '@odata.etag'); if (-not $tag -or -not $old.ContainsKey($id) -or [string](Get-Prop $old[$id] '@odata.etag') -cne $tag) { $stale[$id] = 1 } }
+  if ($stale.Count -gt 10 + $now.Count / 100) { return $null }      # a full read takes one request per 100 contacts
+  $all = New-Object System.Collections.ArrayList
+  foreach ($g in $now) {
+    if (-not $stale.ContainsKey([string]$g.id)) { [void]$all.Add($old[[string]$g.id]); continue }
+    try { [void]$all.Add((Invoke-GraphRest GET "$script:Graph/users/$User/contacts/$($g.id)`?`$select=$script:Select&$script:ExpandQ" $script:Ctx.Token)) }
+    catch { if ($_.Exception.Message -notmatch '404|NotFound|not found') { throw } }      # deleted a moment ago
+  }
+  @{ items = $all.ToArray(); same = ($stale.Count -eq 0 -and $now.Count -eq $old.Count) }
+}
+function Get-AllRaw([string]$side) {
+  $user = $script:Ctx.Upn[$side]; $folder = Get-DefaultFolderId $side; $base = "$script:Graph/users/$user/contactFolders/$folder/contacts"
+  if (-not $script:Ctx.CachePath) { return , (Read-AllRaw $base) }
+  $key = "1|$user|$folder|$script:Select|$script:ExpandQ"; $cached = Read-Cache $script:Ctx.CachePath $key; $r = Read-ChangedRaw $base $user $cached
+  if ($r) { $items = $r.items; if (-not $r.same) { [void](Write-Cache $script:Ctx.CachePath $key @{ full = $cached.full; items = $items }) } }
+  else { $items = Read-AllRaw $base; [void](Write-Cache $script:Ctx.CachePath $key @{ full = [DateTime]::UtcNow.ToString('o'); items = $items }) }
+  , $items
+}
+
 function New-GraphClient {
-  param([Parameter(Mandatory)][scriptblock]$Token, [Parameter(Mandatory)][string]$MailboxA, [string]$MailboxB = '')
-  $script:Ctx = @{ Token = $Token; Upn = @{ A = $MailboxA; B = $MailboxB }; FolderId = @{} }
+  param([Parameter(Mandatory)][scriptblock]$Token, [Parameter(Mandatory)][string]$MailboxA, [string]$MailboxB = '', [string]$CachePath = '')      # $CachePath: keep a local, encrypted copy so ListAll only downloads what changed
+  $script:Ctx = @{ Token = $Token; Upn = @{ A = $MailboxA; B = $MailboxB }; FolderId = @{}; CachePath = $CachePath }
   @{
     Mailboxes = $script:Ctx.Upn
     ListAll = { param($side)
-      $u = "$script:Graph/users/$($script:Ctx.Upn[$side])/contactFolders/$(Get-DefaultFolderId $side)/contacts`?`$top=100&`$select=$script:Select&$script:ExpandQ"
-      $out = New-Object System.Collections.ArrayList
-      while ($u) { $d = Invoke-GraphRest GET $u $script:Ctx.Token; foreach ($g in $d.value) { [void]$out.Add((ConvertFrom-GraphContact $g)) }; Write-Progress -Activity 'Reading your contacts from Outlook' -Status "$($out.Count) read so far"; $u = Get-Prop $d '@odata.nextLink' }
-      Write-Progress -Activity 'Reading your contacts from Outlook' -Completed
+      $raw = Get-AllRaw $side; $out = New-Object System.Collections.ArrayList; foreach ($g in $raw) { [void]$out.Add((ConvertFrom-GraphContact $g)) }
       , $out.ToArray() }
 
     # Returns ids only; full content is read afterwards. $link = previous deltaLink or $null (=> everything). Expired link => full resync.

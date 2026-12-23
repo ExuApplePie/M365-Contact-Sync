@@ -19,7 +19,7 @@ jobs:
         shell: powershell
         run: |      # PowerShell carries on after a script that failed, so check each one
           $bad = @()
-          foreach ($t in 'Run-Tests', 'Peer.Tests', 'SharePoint.Tests', 'Exhaustive.Tests', 'Scenarios.Tests', 'Restore.Tests', 'Contacts.Tests', 'Send.Tests', 'Deletes.Tests', 'Health.Tests', 'Live.Tests', 'Entry.Tests', 'Window.Tests') {
+          foreach ($t in 'Run-Tests', 'Peer.Tests', 'SharePoint.Tests', 'Exhaustive.Tests', 'Scenarios.Tests', 'Restore.Tests', 'Contacts.Tests', 'Cache.Tests', 'Send.Tests', 'Deletes.Tests', 'Health.Tests', 'Live.Tests', 'Entry.Tests', 'Window.Tests') {
             Write-Host "== $t"; $global:LASTEXITCODE = 0; & ".\app\tests\$t.ps1"; if ($LASTEXITCODE) { $bad += $t }
           }
           if ($bad) { Write-Host "FAILED: $($bad -join ', ')"; exit 1 }
