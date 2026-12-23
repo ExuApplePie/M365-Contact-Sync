@@ -34,22 +34,27 @@ function Connect-Delegated {
     [string]$Tenant = 'organizations',
     [string]$ClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e',   # Microsoft's public "Microsoft Graph Command Line Tools" app
     [string]$Scope = 'https://graph.microsoft.com/Contacts.ReadWrite offline_access',
-    [string]$CachePath = ''        # when given, the sign-in is saved there (encrypted) so next time no code is needed
+    [string]$CachePath = '',       # when given, the sign-in is saved there (encrypted) so next time no code is needed
+    [switch]$NoPrompt              # automatic runs: nobody is there to type a code, so fail instead of waiting
   )
   $base = "https://login.microsoftonline.com/$Tenant/oauth2/v2.0"
   $saved = Read-AuthCache $CachePath $Tenant $ClientId $Scope
   if ($saved) {
     try {
-      $t = Invoke-RestMethod -Method Post -Uri "$base/token" -Body @{ grant_type = 'refresh_token'; client_id = $ClientId; refresh_token = $saved; scope = $Scope }
+      $t = Invoke-RestMethod -TimeoutSec 100 -Method Post -Uri "$base/token" -Body @{ grant_type = 'refresh_token'; client_id = $ClientId; refresh_token = $saved; scope = $Scope }
       $script:Auth = @{ Base = $base; Tenant = $Tenant; ClientId = $ClientId; Scope = $Scope; CachePath = $CachePath; Access = $t.access_token
                         Refresh = $(if ($t.refresh_token) { $t.refresh_token } else { $saved }); Expires = (Get-Date).AddSeconds([int]$t.expires_in) }
-      $me = Invoke-RestMethod -Uri 'https://graph.microsoft.com/v1.0/me?$select=userPrincipalName,mail' -Headers @{ Authorization = "Bearer $($t.access_token)" }
+      $me = Invoke-RestMethod -TimeoutSec 100 -Uri 'https://graph.microsoft.com/v1.0/me?$select=userPrincipalName,mail' -Headers @{ Authorization = "Bearer $($t.access_token)" }
       Save-AuthCache
       Write-Host "`n[OK] Signed in automatically as $($me.userPrincipalName) (saved sign-in, no code needed)." -ForegroundColor Green
       return @{ Upn = $me.userPrincipalName; Mail = $me.mail }
-    } catch { Write-Host '   The saved sign-in is no longer valid (it expired or was revoked). Signing in again.' -ForegroundColor Yellow }
+    } catch {
+      $answered = $false; try { $answered = ($null -ne $_.Exception.Response) } catch {}
+      if (-not $answered) { throw "No connection to Microsoft 365. Check the internet connection and try again. ($($_.Exception.Message))" }      # do not ask for a new sign-in just because the PC is offline
+      Write-Host '   The saved sign-in is no longer valid (it expired or was revoked). Signing in again.' -ForegroundColor Yellow }
   }
-  $dc = Invoke-RestMethod -Method Post -Uri "$base/devicecode" -Body @{ client_id = $ClientId; scope = $Scope }
+  if ($NoPrompt) { throw 'SIGN-IN-NEEDED: please open Contact Sync and sign in.' }
+  $dc = Invoke-RestMethod -TimeoutSec 100 -Method Post -Uri "$base/devicecode" -Body @{ client_id = $ClientId; scope = $Scope }
   $url = if ($dc.PSObject.Properties['verification_uri']) { [string]$dc.verification_uri } else { 'https://microsoft.com/devicelogin' }
   $copied = $false
   try { Set-Clipboard -Value ([string]$dc.user_code); $copied = $true } catch {}
@@ -69,10 +74,10 @@ function Connect-Delegated {
   while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds ([int]$dc.interval)
     try {
-      $t = Invoke-RestMethod -Method Post -Uri "$base/token" -Body @{
+      $t = Invoke-RestMethod -TimeoutSec 100 -Method Post -Uri "$base/token" -Body @{
         grant_type = 'urn:ietf:params:oauth:grant-type:device_code'; client_id = $ClientId; device_code = $dc.device_code }
       $script:Auth = @{ Base = $base; Tenant = $Tenant; ClientId = $ClientId; Scope = $Scope; CachePath = $CachePath; Access = $t.access_token; Refresh = $t.refresh_token; Expires = (Get-Date).AddSeconds([int]$t.expires_in) }
-      $me = Invoke-RestMethod -Uri 'https://graph.microsoft.com/v1.0/me?$select=userPrincipalName,mail' -Headers @{ Authorization = "Bearer $($t.access_token)" }
+      $me = Invoke-RestMethod -TimeoutSec 100 -Uri 'https://graph.microsoft.com/v1.0/me?$select=userPrincipalName,mail' -Headers @{ Authorization = "Bearer $($t.access_token)" }
       if ($CachePath) { Save-AuthCache }
       $note = if ($CachePath) { ' Saved for next time: no code needed.' } else { '' }
       Write-Host "`n[OK] Authentication successful: signed in as $($me.userPrincipalName).$note" -ForegroundColor Green
@@ -90,7 +95,7 @@ function Get-DelegatedAccessToken {
   if ((Get-Date) -gt $script:Auth.Expires.AddMinutes(-5) -and $script:Auth.Refresh) {
     $t = $null
     for ($try = 0; $try -lt 4 -and -not $t; $try++) {
-      try { $t = Invoke-RestMethod -Method Post -Uri "$($script:Auth.Base)/token" -Body @{ grant_type = 'refresh_token'; client_id = $script:Auth.ClientId; refresh_token = $script:Auth.Refresh; scope = $script:Auth.Scope } }
+      try { $t = Invoke-RestMethod -TimeoutSec 100 -Method Post -Uri "$($script:Auth.Base)/token" -Body @{ grant_type = 'refresh_token'; client_id = $script:Auth.ClientId; refresh_token = $script:Auth.Refresh; scope = $script:Auth.Scope } }
       catch { $hasResp = $false; try { $hasResp = ($null -ne $_.Exception.Response) } catch {}; if ($hasResp -or $try -ge 3) { throw }; Start-Sleep -Seconds (2 * ($try + 1)) }
     }
     $script:Auth.Access = $t.access_token; if ($t.refresh_token) { $script:Auth.Refresh = $t.refresh_token }

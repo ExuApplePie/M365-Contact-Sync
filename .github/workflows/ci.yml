@@ -17,12 +17,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tests (PowerShell 5.1)
         shell: powershell
-        run: |
-          .\app\tests\Run-Tests.ps1 -Iterations 2000
-          .\app\tests\Peer.Tests.ps1
-          .\app\tests\SharePoint.Tests.ps1
-          .\app\tests\Exhaustive.Tests.ps1
-          .\app\tests\Scenarios.Tests.ps1
+        run: |      # PowerShell carries on after a script that failed, so check each one
+          $bad = @()
+          foreach ($t in 'Run-Tests', 'Peer.Tests', 'SharePoint.Tests', 'Exhaustive.Tests', 'Scenarios.Tests', 'Restore.Tests', 'Contacts.Tests', 'Send.Tests', 'Deletes.Tests', 'Health.Tests', 'Live.Tests', 'Entry.Tests', 'Window.Tests') {
+            Write-Host "== $t"; $global:LASTEXITCODE = 0; & ".\app\tests\$t.ps1"; if ($LASTEXITCODE) { $bad += $t }
+          }
+          if ($bad) { Write-Host "FAILED: $($bad -join ', ')"; exit 1 }
   properties:
     runs-on: windows-latest
     strategy:
@@ -32,4 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Property tests (PowerShell 5.1), seed ${{ matrix.seed }}
         shell: powershell
-        run: .\app\tests\Properties.Tests.ps1 -Iterations 60 -Seed ${{ matrix.seed }}
+        run: |
+          .\app\tests\Properties.Tests.ps1 -Iterations 60 -Seed ${{ matrix.seed }}
+          if ($LASTEXITCODE) { exit 1 }
+          .\app\tests\Regression.Tests.ps1 -Iterations 25 -Seed ${{ matrix.seed }}

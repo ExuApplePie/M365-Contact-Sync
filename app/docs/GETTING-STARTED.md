@@ -1,12 +1,16 @@
 # Getting started: everything in order
 
-> **Folder layout:** the main folder holds only `Test-Sync.cmd` and `Sync-Now.cmd` (double-click). Everything else lives in the `app` folder. Every PowerShell command in this guide is run **from inside the `app` folder** (`cd app`), and `config.json` goes in `app`.
+> **The short way:** an administrator does Parts 2 and 3 once. Then each of you double-clicks `Contact-Sync.cmd`, fills in the settings page (the second person can load the first person's settings file) and presses **Check for changes**. The other parts explain the details and the command-line way.
+>
+> **Updating from an earlier version: update both PCs before anyone syncs again.** Until then the older copy says the file is damaged and changes nothing.
+
+> **Folder layout:** the main folder holds `Contact-Sync.cmd` (the window), and `Test-Sync.cmd` and `Sync-Now.cmd` (the same as text). Everything else lives in the `app` folder. Every PowerShell command in this guide is run **from inside the `app` folder** (`cd app`), and `config.json` goes in `app`.
 
 Do the parts in order. Parts marked **[admin]** need a Global Administrator (or the named role); everything else you each do for yourselves on your own PC.
 
 **What this is:** each of you runs one PowerShell command on your own PC. It publishes your `Shared` contacts to a file in a SharePoint document library, and imports your colleague's file into your own Contacts folder. Nobody's run ever touches the other person's mailbox. No Azure, no server, no installs.
 
-**Honest status:** the logic is tested against fakes (see the README). The parts that talk to your real Microsoft 365 (sign-in, Graph, SharePoint) have **never been run**, so expect the first real run to hit a snag. Every snag has a "send me" note below.
+**Honest status:** the logic is tested against fakes (see the README). The parts that talk to Microsoft 365 have no automated test, so start with `ZZ-Test` contacts. Every snag has a "send me" note below.
 
 Names used below: **you** = `you@yourfirm.com` (call this person A), **colleague** = `partner@yourfirm.com` (B). Replace with the real addresses everywhere.
 
@@ -69,7 +73,7 @@ There is no secret or certificate to create: this kind of app has none, and noth
    .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -AppId <client id> -AppName contact-sync -Grant
    ```
 
-   It shows a code and a web address. Open the address, enter the code, sign in as the admin, and approve the one-off `Sites.FullControl.All` prompt (it is not kept).
+   It shows a code and a web address. Open the address, enter the code, sign in as the admin, and approve the `Sites.FullControl.All` prompt. The sign-in itself is not saved, **but the consent normally stays in Entra**. Remove it afterwards: Entra admin centre, Enterprise applications, *Microsoft Graph Command Line Tools*, Permissions.
 3. Check it:
 
    ```powershell
@@ -210,20 +214,22 @@ Phone note: Outlook mobile only copies contacts to the phone's contacts (and so 
 - Share a contact: add the category **Shared**. It travels when you run, and again when your colleague runs.
 - Run the command (Part 5 with `-Live`) whenever you have changed shared contacts, and now and then to collect theirs. Daily is plenty.
 - A change takes **two runs** to make a round trip (yours, then theirs).
-- Delete a shared contact: your colleague's copy is deleted from **their** mailbox on their next run (it goes to their Deleted Items). If they edited it meanwhile, the edit wins and it comes back to you.
+- Delete a shared contact **for both of you**: add the category **Deleted** next to `Shared`, then sync. Your colleague decides on their **Deletes** page whether to delete their copy or keep it privately. If your colleague changed it and you had not seen that, it is kept.
+- Only deleting it in Outlook (or moving it) does **not** delete your colleague's copy: Contact Sync asks what you meant.
 - Remove the `Shared` category: **unshare**. Both copies stay, unlinked, and the tag is removed from the other copy.
-- Conflicts (you both changed the same field differently): neither is overwritten. They are listed in `data\conflicts\open.md`. Fix by editing either copy so both match; it clears on the next run.
+- Conflicts (you both changed the same field differently): neither is overwritten. They are listed in `data\conflicts\open.md`. Choose a value in the window, or edit either copy so both match.
 
 ## Safety switches
 
 | To do this | Do this |
 |---|---|
 | Stop your runs making any change | Set `"enabled": false` in `data\control.json` |
-| Stop publishing to your colleague | The same, or delete your `snapshot-<you>.json` from the SharePoint folder (their run then ignores a missing file and deletes nothing) |
+| Stop publishing to your colleague | The same. (Deleting `snapshot-<you>.json` is not enough: your next sync writes it again) |
+| Stop the automatic sync | Switch off **Sync automatically** in the window |
 | Cut the app's SharePoint access | `.\tools\Grant-SiteAccess.ps1 -SiteUrl ... -AppId <client id> -Revoke` |
-| Recover a deleted contact | Deleted Items in your own mailbox. `data\backups\` holds raw copies from before each live run (there is no restore script yet; restoring from them is manual) |
+| Recover a deleted contact | **Restore contacts** in the window (or `app\Restore-Contacts.cmd`), or Deleted Items in Outlook |
 
-Built-in brakes: if a run would change more than 50 of your contacts it stops before writing anything; if more than 50 of your shared contacts have vanished since your last publish it refuses to publish (so a mistake cannot delete everything for your colleague). Override only deliberately with `-MaxWrites <number>`.
+Built-in brakes: when you sync yourself, you see the list and decide. The automatic sync stops at 20 changes and asks you. A delete made by your colleague is never carried out without your OK. Contacts that vanish are never deleted on the other side.
 
 ## Troubleshooting
 
@@ -234,9 +240,10 @@ Built-in brakes: if a run would change more than 50 of your contacts it stops be
 | `SharePoint site not found or no access` | Wrong site address, or the person cannot open the site, or Part 3 was not done |
 | `Document library '…' not found` | Pass `-Library "<its exact name>"` |
 | Status `peer-snapshot-invalid` | Your colleague's file looked incomplete or damaged (maybe still uploading). Nothing was deleted. Try again in a few minutes |
-| Status `aborted-write-cap` | More than 50 changes planned for your mailbox. Read `data\audit\`; re-run with a higher `-MaxWrites` only if it is right |
-| Status `aborted-snapshot-shrink` | More than 50 of your shared contacts disappeared since your last publish. Check what happened before overriding |
-| Status `locked` | A run is active or died recently. Wait, or delete `data\run.lock` |
+| Status `needs-approval` | More changes than the automatic sync may make. Open Contact Sync and look at the list |
+| Status `peer-snapshot-old` | Your colleague's file is older than the last one you received. Ask them to sync once |
+| Status `peer-snapshot-newer` | Your colleague has a newer version of the tool: update this PC |
+| Status `locked` | A sync is running right now. Try again in a minute |
 | A contact is missing on the other side | Tagged exactly `Shared`? Not Private? Have both of you run since? |
 | `needsReview` > 0 | A tagged contact has an untagged look-alike in the other mailbox. Tag both, or delete one |
 
@@ -245,7 +252,6 @@ When asking for help, send: the exact error text, the newest file in `data\audit
 ## Things not done yet
 
 - An end-to-end automated test against real mailboxes for this design (use the manual `ZZ-Test` steps above instead).
-- A restore-from-backup script.
 - Real-tenant verification of: sign-in with your app, the SharePoint grant and folder creation, writing the hidden sync ID to a contact, and what DELETE does to a contact (expected: moves to Deleted Items).
 
 Other documents: [README](../../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (for both of you day to day), [WHY.md](WHY.md) (why this design).
@@ -254,7 +260,7 @@ Other documents: [README](../../README.md) (overview and status), [LOCAL.md](LOC
 
 ## Appendix: save your settings in config.json
 
-Instead of typing the long command each time, copy `config.example.json` to `config.json` (same folder as `Sync-Contacts.ps1`), fill in your values, then run `.\Sync-Contacts.ps1` with no parameters, or double-click `Test-Sync.cmd` (add `-Live` when going live). Anything you type on the command line overrides the file. Allowed settings: `me`, `peer`, `sharePointSite`, `library`, `folder`, `exchangeDir`, `dataDir`, `tenant`, `clientId`, `maxWrites`, `sitesSelected`.
+Instead of typing the long command each time, copy `config.example.json` to `config.json` (same folder as `Sync-Contacts.ps1`), fill in your values, then run `.\Sync-Contacts.ps1` with no parameters, or double-click `Test-Sync.cmd` (add `-Live` when going live). Anything you type on the command line overrides the file. Allowed settings: `me`, `peer`, `sharePointSite`, `library`, `folder`, `exchangeDir`, `dataDir`, `tenant`, `clientId`, `maxWrites`, `maxDeletes`, `retentionDays`, `sitesSelected`.
 
 `config.json` is git-ignored, so the addresses, client ID and tenant ID never go to the public repo. None of them is a password (this tool has no secret), but do not commit them anyway. Share the filled-in file with your colleague over Teams, changing `me` and `peer` for their copy.
 
@@ -277,7 +283,7 @@ When sign-in is needed, the window shows a box with the code, copies the code to
 
 ## Appendix: how to test conflicts, duplicates and deletes (use ZZ-Test contacts only)
 
-**Shortcut: `Test-Scenarios.cmd`** (in the app folder, double-click on each PC). It creates the `ZZ-Test One` contact in your own mailbox, changes or deletes it for you, and has seven guides (G1 to G7) that say, step by step, which PC does what, when a human has to decide, and what you should see. It only touches contacts named `ZZ-Test...`. The manual steps below are the same tests, done by hand.
+**Shortcut: `Test-Scenarios.cmd`** (in the app folder, double-click on each PC). It creates the `ZZ-Test One` contact in your own mailbox, changes or deletes it for you, and has eight guides (G1 to G8) that say, step by step, which PC does what, when a human has to decide, and what you should see. It only touches contacts named `ZZ-Test...`. The manual steps below are the same tests, done by hand.
 
 Start with one `ZZ-Test One` contact (with an email address and a company) tagged `Shared` on PC A. Run the sync on A, then on B, then once more on each, so both have it and both have recorded it as "in sync".
 
@@ -285,9 +291,11 @@ Start with one `ZZ-Test One` contact (with an email address and a company) tagge
 
 **A real conflict.** On A set **Job title** to `Alpha`. On B set **Job title** to `Beta`. Do not sync in between. Sync A, then B, then A. The tool never overwrites: each person keeps their own value, and `data\conflicts\open.md` on both PCs lists the contact, the field and both values. Resolve it by editing one side so both match; the entry disappears on the next sync.
 
-**Edit beats delete.** On A delete `ZZ-Test One`. On B edit it (any field). Sync A, then B, then A. The edited version should win and come back to A.
+**Edit beats delete.** On A add the category `Deleted` to `ZZ-Test One`. On B edit it (any field). Sync A, then B, then A. The edited version should win and come back to A.
 
-**A plain delete.** Delete `ZZ-Test One` on A only, sync A then B then A. It goes to Deleted Items on B too.
+**A delete for both.** On A add the category `Deleted` to `ZZ-Test One` (next to `Shared`), sync A, then B. On B open **Deletes** in the window and choose **Delete my copy too**. It is gone on both and in Deleted Items. Repeat with **Keep it just for me**: B keeps it without the `Shared` category.
+
+**An accident.** Delete `ZZ-Test One` in Outlook on A without tagging it. After syncing, B still has it, and Contact Sync on A asks what you meant.
 
 **A duplicate that is already tagged.** Before the first sync, on B create `ZZ-Test One` yourself with the **same email** and tag it `Shared`. Sync A, then B. The two are recognised as the same person and **linked, not duplicated**.
 
@@ -305,17 +313,21 @@ After the first sign-in, `Sync-Contacts.ps1` saves the sign-in in `data\auth.cac
 
 ## Appendix: the readable log, conflicts and deletes
 
-**Log of every run.** Each sync (test runs too) writes a plain-text log to `data\logs\<date>_<time>_LIVE.txt` (or `_TEST.txt`), and a copy of the newest to `data\logs\latest.txt`. It says in plain sentences what happened, for example `CREATED the contact "Ann Lee" in your Contacts`, `EDITED the contact ...: Job title: was "CFO", now "Director"` and `DELETED the contact ... from your Contacts`. One section lists the changes made to **your** contacts (coming from your colleague); another lists the changes that were sent to your colleague (your new shares, edits, deletes and unshares). It also lists conflicts still open and possible duplicates. Test runs say `WOULD CREATE`, `WOULD EDIT`, `WOULD DELETE`. It contains contact names and values, so keep it private (the `data` folder is git-ignored). The older `data\audit\*.jsonl` files stay as the technical record.
+**Log of every run.** Each sync (test runs too) writes a plain-text log to `data\logs\<date>_<time>_LIVE.txt` (or `_TEST.txt`), and a copy of the newest to `data\logs\latest.txt`. It says in plain sentences what happened, for example `CREATED the contact "Ann Lee" in your Contacts`, `EDITED the contact ...: Job title: was "CFO", now "Director"` and `DELETED the contact ... from your Contacts`. One section lists the changes made to **your** contacts (coming from your colleague); another lists the changes that were sent to your colleague (your new shares, edits, deletes and unshares). It also lists conflicts still open and possible duplicates. Test runs say `WOULD CREATE`, `WOULD EDIT`, `WOULD DELETE`. It contains contact names and values, so keep it private (the `data` folder is git-ignored). Each log starts with the run number, what started it and how long it took. The `data\audit\*.jsonl` files stay as the technical record and carry the same run number.
+
+**Activity log.** `data\logs\activity.jsonl` has one line per run, successful or not: when, what started it, result, counts, kind of failure. No contact details. The Activity page, the warnings and the notifications are all worked out from it. `data\errors.log` has the technical error texts. Both have a maximum size.
+
+**Repair.** If a power cut damages one of the small files in `data`, the next sync puts it aside (`state.json.damaged-<date>`) and rebuilds it from your shared file. If `control.json` is damaged, syncing goes back to asking first.
 
 **Conflicts stay open.** A conflict is listed in `data\conflicts\open.md` (and in the log) on every sync, with the date it was first seen, until the two copies actually agree on that field. Dry-runs, an unrelated edit, or a missing or damaged file from your colleague never clear it.
 
-**Deletes.** If you delete a shared contact, your colleague's copy is deleted on their next sync, unless they edited it after receiving your last version (then their edit wins and the contact comes back to you). It goes to their Deleted Items.
+**Deletes.** Only a contact tagged `Shared` and `Deleted` (or "For both of us" in the window) travels. Your copy goes at your next sync; your colleague's copy waits on their Deletes page until they approve it or keep it privately, unless your colleague edited it after receiving your last version (then their edit wins). It should land in Deleted Items; check that once with a ZZ-Test contact.
 
 **Troubleshooting: "The underlying connection was closed: An unexpected error occurred on a send".** Older Windows PowerShell uses outdated TLS settings by default, and Microsoft's servers sometimes refuse them. The scripts now switch to TLS 1.2 themselves and retry a few times on a dropped connection (you will see "connection hiccup, trying again"). If it still fails after the retries, check the PC's internet, VPN or proxy and run it again.
 
-**If a delete still does not reach your colleague's PC.** Open `data\logs\latest.txt` on the PC where the contact stayed. A line starting `KEPT the contact ...` says the colleague deleted it but this copy differs from the version you last agreed on, and lists each field that differs ("last agreed ... now ..."). Send that line to the person maintaining the tool: it shows exactly which field Outlook or Exchange changed. (The tool already ignores "File as", which Exchange fills in by itself.) Also check that both sides ran a LIVE run (the log's `Mode:` line), because a test run never publishes.
+**If a delete does not reach your colleague's PC.** First look at the Deletes page there: it waits for a decision. If it is not listed, open `data\logs\latest.txt` on the PC where the contact stayed. A line starting `KEPT the contact ...` says the colleague deleted it but this copy differs from the version you last agreed on, and lists each field that differs ("last agreed ... now ..."). Send that line to the person maintaining the tool: it shows exactly which field Outlook or Exchange changed. (The tool already ignores "File as", which Exchange fills in by itself.) Also check that both sides ran a LIVE run (the log's `Mode:` line), because a test run never publishes.
 
 ## Appendix: the edit and deletion history
-Every LIVE sync appends what happened to a file called `history-<your address>.txt` in the same SharePoint folder as the shared contact files (and to a copy in `app\data\logs\history.txt`). There is one file per person, and only that person's sync ever writes it. Each sync adds one block: the changes made to your own contacts (created, edited, deleted, with the old and new value of each field) and the changes you made and shared (new, edited, deleted, stopped sharing). Test runs write nothing. Nothing ever removes old blocks, so the file grows; it is plain text and can be archived by hand.
+Every LIVE sync adds what happened to a file called `history-<your address>.txt` in the same SharePoint folder as the shared contact files (and to a copy in `app\data\logs\history.txt`). There is one file per person, and only that person's sync ever writes it. Each sync adds one block: the changes made to your own contacts (created, edited, deleted, with the old and new value of each field) and the changes you made and shared (new, edited, deleted, stopped sharing). Test runs write nothing. Blocks older than 90 days are removed (`retentionDays` in `config.json`). SharePoint's own version history keeps earlier copies of these files according to your site's settings; shorten it there if you must be able to erase a client's data completely.
 
 It contains contact names and field values, so anyone who can open that SharePoint folder can read it, just as they can read the shared contact files. If a history line fails to save, the sync itself still completes and prints a warning.

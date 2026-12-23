@@ -1,8 +1,57 @@
 # How to use shared contacts (both of you)
 
+## Day to day
+
+Double-click **Contact-Sync** (Settings has a button that puts an icon on your desktop).
+
+1. It looks for changes and lists them. Nothing has been changed yet.
+2. If there are questions, answer them and press **Continue**. You then see the updated list.
+3. Press the blue button to make the changes. Done.
+
+### What happens by itself
+
+| | Contact Sync is open (or minimised) | Contact Sync is closed |
+|---|---|---|
+| **Sync automatically** is on | What you save is sent straight away. About once a minute it looks for changes from your colleague, and every 5 minutes for changes you made in Outlook or on your phone | Windows starts a sync every 3 hours while you are logged on, even if the app is closed. If the PC was off or asleep, it runs soon after |
+| **Sync automatically** is off | What you save in the app is sent straight away. For everything else you see **new** next to Sync, and nothing changes until you press the button | Nothing |
+
+By itself it only adds and updates, at most 20 contacts at a time, and removes contacts you marked for deletion yourself. Deletes made by your colleague always wait on the **Deletes** page. Questions and anything unusual wait too, and you get a message. When a save is sent, your other edits to shared contacts go with it. The switch is at the bottom left. A small window may flash briefly when the 3-hourly sync starts.
+
+## Manage your contacts
+
+The **Contacts** page shows everyone in your main Outlook Contacts folder. You can search by name, company, email address or phone number.
+
+- **Share:** switch on **Shared** next to a name, as many as you like, then press **Save**. This is the same as giving the contact the category `Shared` in Outlook.
+- **Edit or add:** click a name, or press **New contact**. It is saved in your Outlook straight away, and changes to shared contacts are sent at once. Your colleague gets them within a minute or two if their app is open with automatic sync on, otherwise at their next sync.
+- **Delete:** open the contact and press **Delete contact**. For a shared contact you choose: **For both of us** (it leaves your Outlook at the next sync, and your colleague is asked about their copy; until then you can still press **Keep it after all**) or **Only my copy**.
+
+Photos, birthdays, home addresses and your other categories are not shown there. They stay as they are; edit them in Outlook. If someone changed the same field in Outlook while you were typing, nothing is overwritten: the app tells you.
+
+## Deletes wait for you
+
+When your colleague deletes a contact you share, **your copy stays** until you decide on the **Deletes** page. The number next to **Deletes** shows how many are waiting.
+
+- **Delete my copy too:** it is removed from your Outlook. A backup is made first.
+- **Keep it just for me:** it stays in your Outlook as a private contact. It is no longer shared, and later changes to it stay with you.
+
+Nothing happens until you press the blue button at the bottom, and there is no deadline. If you have changed the contact since you last both had the same version, it is not offered for deletion: your version is kept and shared again.
+
+The same page lists contacts that disappeared from your own Outlook (put them back, ask your colleague to delete them too, or leave them to your colleague) and your own deletes that your colleague has not decided about yet.
+
+## Is everything working?
+
+The **Activity** page says so at the top, shows when the last sync worked, when your colleague last synced and when the next automatic sync runs, and lists what happened. **Open the full log** has every detail of the last run. **Report for support** puts a text file on your desktop that you can send to someone who helps you. It contains no names, email addresses or other contact details.
+
+If something fails:
+
+- Nothing is lost. A cut-off sync is finished by the next one, and a save that could not be sent goes out as soon as the connection is back.
+- A lost connection is tried again by itself. You are only told after a day without a successful sync, or in the open window after three failed tries.
+- You are told at once when only you can fix it: signing in again, no access, wrong settings, or contacts that could not be updated.
+- You are told once a week if your colleague has not synced for 7 days.
+
 ## The one rule
 
-**To share a contact, give it the category "Shared". To keep it private, don't.**
+**To share a contact, give it the category "Shared" (or switch it on in the Contacts page). To keep it private, don't.**
 
 The next time you run the sync it is published; the next time your colleague runs it, the contact appears in **their own** Contacts folder, in every Outlook and on their phone. (Nobody's run ever touches the other person's mailbox.)
 
@@ -19,28 +68,31 @@ The next time you run the sync it is published; the next time your colleague run
 | Edit a shared contact | You run the sync (publishes); your colleague runs it (imports). Their copy then matches |
 | You and your colleague edit **different** fields | Both edits are kept |
 | You both edit the **same** field differently | Neither is overwritten. It is listed as a conflict (see below) until one copy is fixed |
-| Delete a shared contact | At their next run the other copy is deleted from **their own** mailbox (it goes to their Deleted Items, so it can be recovered). It will not come back. If they edited it meanwhile, the edit wins and it is restored to you |
+| **Delete it for both of you:** give it the category **Deleted** as well (so `Shared` **and** `Deleted`) | Your next sync deletes your copy, and your colleague is asked whether to delete theirs or keep it privately. If they changed it and you had not seen that yet, it is kept and the Deleted tag is taken off; tag it again if you still want it gone |
+| Just delete it in Outlook, or move it to another folder | **Your colleague keeps their copy.** The Deletes page asks you: put it back, ask your colleague to delete it too, or let only your colleague keep it |
+| Copy a shared contact and change the copy | The copy is a new contact of its own; the original is not touched |
 | Remove the "Shared" category | **Unshare.** Both copies stay; they are no longer linked and the other copy loses the tag |
 | Mark a contact **Private** in Outlook | Never shared, even if it has the category |
 | Contacts without the category | Never touched |
 
 Tips:
 - Check a contact before tagging it. Everything on it (phones, addresses, notes) is copied.
-- If the other person already has the same client, **both** tag it: the system links the two and merges, it does not create a duplicate. If only one of you tags it and the other has an untagged lookalike, it is **not** merged automatically: it is flagged for a person to decide (tag the other copy too, or delete it).
-- Changes only travel when someone runs the sync: your edit reaches your colleague after **their** next run, and their answer reaches you after **your** next one. There is no instant sync. Run it when you have changed shared contacts, and now and then to collect theirs.
+- If the other person already has the same client, **both** tag it: if the name and an email address or phone number agree, the two are linked and no duplicate is created. If the names differ, or only one of you tagged it, Contact Sync asks whether it is the same person. Sharing only an office phone number does not make two people the same.
+- Changes only travel when someone runs the sync: your edit reaches your colleague after **their** next run, and their answer reaches you after **your** next one. With both apps open and automatic sync on, that takes a minute or two. Run it when you have changed shared contacts, and now and then to collect theirs.
 
 ## What is copied
 
-Names, company, job title, department, phones (business, home, mobile), email addresses, instant-message addresses, the three postal addresses, birthday, web page, notes, categories. **Not copied:** photos, attachments, anything custom, contact folders other than the default Contacts folder.
+Names, company, job title, department, phones (business, home, mobile), email addresses, instant-message addresses, the three postal addresses, birthday, web page, notes. **Not copied:** your other categories (they stay private), photos, attachments, anything custom, contact folders other than the default Contacts folder.
 
 ## Conflicts
 
-Conflicts are written to a file on **your own PC**, `data\conflicts\open.md`, each time you run the sync (your colleague gets their own copy of the same conflict on theirs). Each line names the contact, the field and both values. To resolve one, edit **either** copy so both match; the line disappears on the next run.
+Conflicts are written to a file on **your own PC**, `data\conflicts\open.md`, each time you run the sync (your colleague gets their own copy of the same conflict on theirs). Each line names the contact, the field and both values. To settle one, choose a value in the Contact Sync window (one of you is enough), or edit either copy in Outlook so both match.
 
 ## If something looks wrong
 
 - A contact is missing on the other side: is it tagged exactly `Shared`, and not marked Private? Has it been published by you, then imported by them (each needs a run)?
-- A contact vanished: check Deleted Items in your own mailbox (deletes by your colleague are applied to **your** mailbox on your run), and look in your `data\audit\` folder for the decision.
+- Something is wrong or gone: press **Restore contacts** in the window, pick a date and switch on what you want back.
+- A contact vanished: check Deleted Items in your own mailbox (a delete by your colleague only reaches your mailbox after you approved it), and look at the **Activity** page and the full log.
 - Anything strange: set `"enabled": false` in your `data\control.json`. Your runs then make no changes.
 
 ## Go-live checklist (do it together, after go-live)
@@ -56,6 +108,7 @@ Create a test contact `ZZ-Test Checklist` (tag it Shared) and tick each line on 
 | Phone **native Contacts** shows it (Outlook mobile contact sync on) | ☐ | ☐ |
 | Phone **caller ID** shows the name when the number rings | ☐ | ☐ |
 | Edit in one place, see it in the other | ☐ | ☐ |
+| Tag it Shared + Deleted: gone on your side after your sync; the other side asks, and after **Delete my copy too** it is in Deleted Items there | ☐ | ☐ |
 | Untag it: both copies stay, link gone | ☐ | ☐ |
 | Delete the test contacts afterwards | ☐ | ☐ |
 

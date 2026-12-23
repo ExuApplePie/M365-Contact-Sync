@@ -41,7 +41,7 @@ Instead of `Files.ReadWrite.All`, the app can be limited to exactly one site. A 
    .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -AppId <client id> -AppName contact-sync -Grant
    .\tools\Grant-SiteAccess.ps1 -SiteUrl https://yourfirm.sharepoint.com/sites/Firm -List      # check
    ```
-   The admin sign-in for this call asks for `Sites.FullControl.All` once; nothing keeps it.
+   The admin sign-in for this call asks for `Sites.FullControl.All`. The sign-in is not saved, but the consent normally stays in Entra until an admin removes it (Enterprise applications, Microsoft Graph Command Line Tools).
 3. **Run with your app:**
    ```powershell
    .\Sync-Contacts.ps1 -Me me@firm.com -Peer partner@firm.com -SharePointSite https://yourfirm.sharepoint.com/sites/Firm -SitesSelected -ClientId <client id>
@@ -63,8 +63,8 @@ Your private data (state, backups, audit log, conflict report, `control.json`) l
 
 ## The safe order
 
-1. **Look at your data first** (SETUP step 0 exports and analyses your mailboxes read-only) and tidy duplicates.
-2. **Dry-run for a week:** run without `-Live` once or twice a day, each of you. Read `data\reports\dry-run-latest.json`. It lists what would be written to **your** mailbox. Nothing is published in dry-run, so your colleague sees nothing yet. Sign off using the table in [OPERATIONS](OPERATIONS.md).
+1. **Look at your data first** (Part 4 of [GETTING-STARTED](GETTING-STARTED.md) exports and analyses your mailboxes read-only) and tidy duplicates.
+2. **Dry-run for a week:** run without `-Live` once or twice a day, each of you. Read `data\reports\dry-run-latest.json`. It lists what would be written to **your** mailbox. Nothing is published in dry-run, so your colleague sees nothing yet. Sign off using the table in Part 7 of [GETTING-STARTED](GETTING-STARTED.md).
 3. **Go live, one of you first:** edit `data\control.json` to `{ "enabled": true, "dryRun": false }` and run with `-Live`. It backs up your mailbox first and publishes. Then your colleague arms theirs and runs. Then each of you runs again.
 4. **Check:** `.\Sync-Contacts.ps1 -Me ... -Peer ... -SharePointSite ... -Reconcile` compares your shared contacts with what your colleague last published. Differences right after you changed something are normal until they have run.
 5. **Afterwards:** run it whenever you have tagged or changed shared contacts, and now and then to receive your colleague's. Daily is plenty.
@@ -74,10 +74,11 @@ Your private data (state, backups, audit log, conflict report, `control.json`) l
 - **Never edits anyone else's data:** the program is given a client for one mailbox, yours. There is no code path to the other mailbox, and you hold no permission on it.
 - **Dry-run is the default and publishes nothing.** Real changes need `-Live` **and** `dryRun:false`.
 - **Backup** of your mailbox before any live run that changes it.
-- **Snapshots are checked:** a half-synced, truncated or altered file is rejected (checksum), and an absent or invalid file never causes deletions.
-- **Mass-change brakes:** if a run would change more than `-MaxWrites` (50) of your contacts, it stops before writing. If more than that many of your shared contacts have vanished since your last publish, it refuses to publish, so an accident cannot delete everything for your colleague.
-- **Off switch:** `"enabled": false` in your `control.json`. Remove your colleague's access to the site, or delete your `snapshot-<you>.json`, to stop your colleague receiving anything new (their run then ignores a missing file and deletes nothing).
+- **Snapshots are checked:** a half-synced or damaged file, or one older than the last you received, is rejected, and an absent or invalid file never causes deletions. This does not protect against someone who deliberately edits the file: keep the site to the two of you.
+- **You approve the list.** `-Live` shows every change and asks Y/N. Unattended runs (`-Auto`) stop at 20 changes or `-MaxDeletes` (10) deletes, and deletes by your colleague wait for a decision on the Deletes page of the window, also with `-Live`. When the connection fails, `-Auto` tries again after 2 and 8 minutes.
+- **Missing is not deleted:** contacts that vanish from your folder never delete your colleague's copies.
+- **Off switch:** `"enabled": false` in your `control.json`. Remove your colleague's access to the site to stop your colleague receiving anything new (their run then ignores a missing file and deletes nothing).
 
 ## If a run is interrupted
 
-Safe to run again. Everything is idempotent. If it says `locked`, wait a minute or delete `data\run.lock`.
+Safe to run again. Everything is idempotent. A lock left behind by a closed window is ignored.

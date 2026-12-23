@@ -32,7 +32,10 @@ function New-Person([string]$Key) {
 function H-Add($k, $c) { $m = $global:M[$k]; $m.ver++; $m.seq++; $n = Copy-Contact $c; $n['_id'] = "$k$($m.seq)"; $n['_etag'] = "W/$($m.ver)"; $n['_syncId'] = ''; $n['_private'] = [bool]$c['_private']
   $n['_created'] = (Get-Date).AddSeconds($m.seq).ToString('o'); $n['_modified'] = $n['_created']; $m.items[$n['_id']] = $n; $n['_id'] }
 function H-Edit($k, $id, $ch) { $m = $global:M[$k]; $t = $m.items[$id]; $m.ver++; foreach ($x in $ch.Keys) { $t[$x] = $ch[$x] }; $t['_etag'] = "W/$($m.ver)" }
-function H-Del($k, $id) { [void]$global:M[$k].items.Remove($id) }
+# A deliberate delete = the "Deleted" category next to "Shared". Contacts that are not shared are simply removed in Outlook.
+function H-Del($k, $id) { $t = $global:M[$k].items[$id]; if (-not $t) { return }; if (Test-Shared $t) { H-Edit $k $id @{ categories = @(@($t['categories']) + 'Deleted') } } else { [void]$global:M[$k].items.Remove($id) } }
+# The contact just disappears from the default folder (deleted in Outlook, moved to another folder, mailbox accident)
+function H-Vanish($k, $id) { [void]$global:M[$k].items.Remove($id) }
 function Find-By($k, $name) { @($global:M[$k].items.Values | Where-Object { $_['displayName'] -eq $name })[0] }
 function Count($k) { $global:M[$k].items.Count }
 function Ann($extra = @{}) { $c = @{ displayName = 'Ann Lee'; jobTitle = 'CFO'; mobilePhone = '07700 900123'; emailAddresses = @('ann@x.com'); categories = @('Shared') }; foreach ($k in $extra.Keys) { $c[$k] = $extra[$k] }; $c }
@@ -45,6 +48,6 @@ function New-World {
   foreach ($s in $w.sA, $w.sB) { Set-StoreJson $s 'control.json' @{ enabled = $true; dryRun = $false } }
   $w
 }
-function RunA($w, [switch]$Live, $Max = 50) { Invoke-PeerSync -Client $w.cA -Store $w.sA -Exchange $w.ex -Me 'a@f.com' -Peer 'b@f.com' -Live:$Live -MaxWrites $Max }
-function RunB($w, [switch]$Live, $Max = 50) { Invoke-PeerSync -Client $w.cB -Store $w.sB -Exchange $w.ex -Me 'b@f.com' -Peer 'a@f.com' -Live:$Live -MaxWrites $Max }
+function RunA($w, [switch]$Live, $Max = 50, [switch]$SendOnly, [switch]$Hold) { Invoke-PeerSync -Client $w.cA -Store $w.sA -Exchange $w.ex -Me 'a@f.com' -Peer 'b@f.com' -Live:$Live -MaxWrites $Max -SendOnly:$SendOnly -TakeDeletes:(-not $Hold) }
+function RunB($w, [switch]$Live, $Max = 50, [switch]$SendOnly, [switch]$Hold) { Invoke-PeerSync -Client $w.cB -Store $w.sB -Exchange $w.ex -Me 'b@f.com' -Peer 'a@f.com' -Live:$Live -MaxWrites $Max -SendOnly:$SendOnly -TakeDeletes:(-not $Hold) }
 function Round($w) { [void](RunA $w -Live); [void](RunB $w -Live); [void](RunA $w -Live); [void](RunB $w -Live) }

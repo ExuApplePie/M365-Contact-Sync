@@ -1,5 +1,4 @@
-# Persistent store for state, backups, audit logs, conflict reports, control switch, run lock.
-# Two backends with the same shape: file folder (dev, tests, local dry-runs) and Azure Blob (production, managed identity).
+# File store for state, backups, audit logs, conflict reports, control switch and the run lock.
 Set-StrictMode -Version 2.0
 
 function ConvertTo-Hashtable($Object) {
@@ -18,23 +17,35 @@ function ConvertTo-Hashtable($Object) {
 # The closures use only .NET calls (no module functions): closures cannot see module functions.
 function New-FileStore([Parameter(Mandatory)][string]$Root) {
   [void](New-Item -ItemType Directory -Force -Path $Root)
-  $Root = (Resolve-Path $Root).Path
+  $Root = (Resolve-Path -LiteralPath $Root).ProviderPath      # ProviderPath: also right for \\server\share folders
   $utf8 = New-Object System.Text.UTF8Encoding($false)
   $full = { param($n) $p = [IO.Path]::Combine($Root, ($n -replace '/', [string][IO.Path]::DirectorySeparatorChar)); [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($p)); $p }.GetNewClosure()
   @{
     Kind    = 'file'
     Root    = $Root
     GetText = { param($n) $p = & $full $n; if ([IO.File]::Exists($p)) { [IO.File]::ReadAllText($p, $utf8) } else { $null } }.GetNewClosure()
-    PutText = { param($n, $t) $p = & $full $n; $tmp = "$p.tmp"; [IO.File]::WriteAllText($tmp, $t, $utf8); if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) }; [IO.File]::Move($tmp, $p) }.GetNewClosure()
+    GetStamp = { param($n) $p = & $full $n; if ([IO.File]::Exists($p)) { $i = New-Object IO.FileInfo $p; "$($i.LastWriteTimeUtc.Ticks)-$($i.Length)" } else { '' } }.GetNewClosure()      # changes whenever the file does
+    PutText = { param($n, $t) $p = & $full $n; $tmp = "$p.tmp"; [IO.File]::WriteAllText($tmp, $t, $utf8)
+                # Replace swaps the file in one step, so a crash or power cut can never leave us without a state file
+                if ([IO.File]::Exists($p)) { try { [IO.File]::Replace($tmp, $p, [NullString]::Value) } catch { [IO.File]::Copy($tmp, $p, $true); [IO.File]::Delete($tmp) } } else { [IO.File]::Move($tmp, $p) } }.GetNewClosure()
     Lock    = { param($n, $staleMinutes)
                 $p = & $full $n
-                if ([IO.File]::Exists($p)) { if (((Get-Date) - [IO.File]::GetLastWriteTime($p)).TotalMinutes -lt $staleMinutes) { return $false }; [IO.File]::Delete($p) }
-                try { $fs = [IO.File]::Open($p, 'CreateNew', 'Write'); $fs.Close(); return $true } catch { return $false } }.GetNewClosure()
+                if ([IO.File]::Exists($p)) {
+                  # the lock names the process that made it: if that process is gone (window closed, crash), the lock is dead and can go
+                  $owner = 0; try { [void][int]::TryParse([IO.File]::ReadAllText($p).Trim(), [ref]$owner) } catch { return $false }
+                  $alive = $true
+                  if ($owner) { try { $pr = [Diagnostics.Process]::GetProcessById($owner); $alive = $pr.ProcessName -match 'powershell|pwsh'; if ($alive) { try { $alive = $pr.StartTime -le [IO.File]::GetLastWriteTime($p).AddSeconds(5) } catch {} } } catch { $alive = $false } }      # started after the lock was made: Windows gave the old number to another program
+                  else { $alive = ((Get-Date) - [IO.File]::GetLastWriteTime($p)).TotalMinutes -lt $staleMinutes }
+                  if ($alive) { return $false }; [IO.File]::Delete($p)
+                }
+                try { $fs = [IO.File]::Open($p, 'CreateNew', 'Write'); $b = $utf8.GetBytes([string][Diagnostics.Process]::GetCurrentProcess().Id); $fs.Write($b, 0, $b.Length); $fs.Close(); return $true } catch { return $false } }.GetNewClosure()
     Unlock  = { param($n) $p = & $full $n; if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) } }.GetNewClosure()
+    # Delete files in one of my own sub-folders that are older than $days, always keeping the newest $keep
+    Prune   = { param($dir, $days, $keep) $d = [IO.Path]::Combine($Root, $dir); if (-not [IO.Directory]::Exists($d)) { return }
+                $n = 0; foreach ($f in @([IO.DirectoryInfo]::new($d).GetFiles() | Sort-Object LastWriteTime -Descending)) { $n++; if ($n -gt $keep -and $f.LastWriteTime -lt (Get-Date).AddDays(-$days)) { $f.Delete() } } }.GetNewClosure()
   }
 }
 
-# Azure Blob via REST, token from the managed identity (Automation/Functions). Needs role "Storage Blob Data Contributor" on the container.
 function Get-StoreJson($Store, [string]$Name) { $t = & $Store.GetText $Name; if ($t) { ConvertTo-Hashtable ($t | ConvertFrom-Json) } else { $null } }
 function Set-StoreJson($Store, [string]$Name, $Object) { & $Store.PutText $Name ($Object | ConvertTo-Json -Depth 20) }
 

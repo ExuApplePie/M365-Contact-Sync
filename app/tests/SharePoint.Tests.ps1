@@ -17,6 +17,7 @@ $fake = {
   if ($u -match '/sites/site1/drives\?') { return @{ Status = 200; Text = (@{ value = @(@{ id = 'drv1'; name = $global:Drive.libraryName }) } | ConvertTo-Json -Compress) } }
   if ($u -match '/sites/site1/drive\?') { return @{ Status = 200; Text = '{"id":"drv1"}' } }
   if ($u -match '/drives/drv1/root/children$' -and $m -eq 'POST') { $n = ($b | ConvertFrom-Json).name; if ($global:Drive.folders.ContainsKey($n)) { return @{ Status = 409; Text = '' } }; $global:Drive.folders[$n] = 1; return @{ Status = 201; Text = '{}' } }
+  if ($u -match '/drives/drv1/root:/([^:?]+)\?\$select=id,cTag,eTag$') { $path = [uri]::UnescapeDataString($Matches[1]); if ($global:Drive.files.ContainsKey($path)) { return @{ Status = 200; Text = (@{ id = '1'; cTag = "c$($global:Drive.files[$path].GetHashCode())"; eTag = 'e' } | ConvertTo-Json) } } else { return @{ Status = 404; Text = '' } } }
   if ($u -match '/drives/drv1/root:/([^:]+):/content$') {
     $path = [uri]::UnescapeDataString($Matches[1]); $folder = $path.Split('/')[0]
     if ($m -eq 'GET') { if ($global:Drive.files.ContainsKey($path)) { return @{ Status = 200; Text = $global:Drive.files[$path] } } else { return @{ Status = 404; Text = '' } } }
@@ -33,7 +34,9 @@ $text = "{`"n`":`"Caf$([char]0xE9) $([char]0x2013) na$([char]0xEF)ve`"}"
 Check ($global:Drive.folders.ContainsKey('ContactSync')) 'missing folder is created on first write'
 Check ((& $ex.GetText 'snapshot-a@f.com.json') -eq $text) 'round trip incl. non-ASCII'
 Check ($global:Drive.files.ContainsKey('ContactSync/snapshot-a@f.com.json')) 'file lands in the named folder, exact name'
+$s1 = & $ex.GetStamp 'snapshot-a@f.com.json'; $s2 = & $ex.GetStamp 'snapshot-a@f.com.json'
 & $ex.PutText 'snapshot-a@f.com.json' 'v2'
+Check ($s1 -and $s1 -eq $s2 -and (& $ex.GetStamp 'snapshot-a@f.com.json') -ne $s1 -and (& $ex.GetStamp 'nope.json') -eq '') 'the stamp changes only when the file does; no file, no stamp'
 Check ((& $ex.GetText 'snapshot-a@f.com.json') -eq 'v2') 'overwrite replaces content'
 Check (($global:Drive.calls | Where-Object { $_ -match '/sites/' }).Count -le 3) 'site and library looked up once, then cached' ($global:Drive.calls -join ' | ')
 Check ((& $ex.Lock 'x' 30) -eq $true) 'lock is a no-op (single writer per file)'

@@ -18,8 +18,8 @@ function Invoke-SPTransport([string]$Method, [string]$Uri, $Body, [string]$Token
   for ($n = 0; $n -lt 6; $n++) {
     try {
       $h = @{ Authorization = "Bearer $Token" }
-      if ($null -ne $Body) { $r = Invoke-WebRequest -Method $Method -Uri $Uri -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes([string]$Body)) -ContentType 'application/json; charset=utf-8' -UseBasicParsing }
-      else { $r = Invoke-WebRequest -Method $Method -Uri $Uri -Headers $h -UseBasicParsing }
+      if ($null -ne $Body) { $r = Invoke-WebRequest -TimeoutSec 100 -Method $Method -Uri $Uri -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes([string]$Body)) -ContentType 'application/json; charset=utf-8' -UseBasicParsing }
+      else { $r = Invoke-WebRequest -TimeoutSec 100 -Method $Method -Uri $Uri -Headers $h -UseBasicParsing }
       $text = if ($r.RawContentStream) { [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) } else { [string]$r.Content }
       return @{ Status = [int]$r.StatusCode; Text = $text }
     } catch {
@@ -83,6 +83,11 @@ function New-SharePointStore {
                 if ($r.Status -eq 404) { return $null }
                 if ($r.Status -ne 200) { throw "Read of $n failed (HTTP $($r.Status))" }
                 $r.Text }
+    GetStamp = { param($n)                                  # changes whenever the content does; much cheaper than reading the file
+                $r = & $script:SP.Transport 'GET' "https://graph.microsoft.com/v1.0/drives/$(Get-SPDriveId)/root:/$(Get-SPEncodedPath $script:SP.Folder $n)?`$select=id,cTag,eTag" $null (& $script:SP.Token)
+                if ($r.Status -eq 404) { return '' }
+                if ($r.Status -ne 200) { throw "Looking at $n failed (HTTP $($r.Status))" }
+                $j = $r.Text | ConvertFrom-Json; if ($j.PSObject.Properties['cTag'] -and $j.cTag) { [string]$j.cTag } else { [string]$j.eTag } }
     PutText = { param($n, $t)
                 $uri = "https://graph.microsoft.com/v1.0/drives/$(Get-SPDriveId)/root:/$(Get-SPEncodedPath $script:SP.Folder $n):/content"
                 $r = & $script:SP.Transport 'PUT' $uri $t (& $script:SP.Token)

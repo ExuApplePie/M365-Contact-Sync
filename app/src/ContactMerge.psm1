@@ -155,9 +155,32 @@ function Get-MatchKeys($Contact) {
   return @($keys | Sort-Object -Unique)
 }
 
+# Every way of writing this person's name, canonical ("Lee, Ann" = "Ann Lee")
+function Get-NameKeys($Contact) {
+  $n = @()
+  if ($Contact.ContainsKey('displayName')) { $n += Get-Canon 'displayName' $Contact['displayName'] }
+  $g = if ($Contact.ContainsKey('givenName')) { Get-Canon 'givenName' $Contact['givenName'] } else { '' }; $s = if ($Contact.ContainsKey('surname')) { Get-Canon 'surname' $Contact['surname'] } else { '' }
+  if ($g -and $s) { $n += "$g $s" }
+  return @($n | Where-Object { $_ } | ForEach-Object { if ($_ -match '^([^,]+),\s*([^,]+)$') { "$($Matches[2]) $($Matches[1])" } else { $_ } } | Sort-Object -Unique)
+}
+
+# Are two contacts the same person?  'same' (safe to link by itself) / 'maybe' (a person must decide) / 'different'.
+# A shared phone number or a shared info@ address is NOT proof: colleagues at one company have those in common. The name must agree too.
+function Compare-Person($X, $Y) {
+  $kx = @(Get-MatchKeys $X); $common = @(Get-MatchKeys $Y | Where-Object { $kx -contains $_ })
+  if (-not $common.Count) { return 'different' }
+  $email = @($common | Where-Object { $_ -like 'e:*' }).Count -gt 0
+  $nx = @(Get-NameKeys $X); $ny = @(Get-NameKeys $Y)
+  if (-not $nx.Count -or -not $ny.Count) { if ($email) { return 'same' } else { return 'maybe' } }
+  if (@($nx | Where-Object { $ny -contains $_ }).Count) { return 'same' }
+  $mx = if ($X.ContainsKey('mobilePhone')) { Get-Canon 'mobilePhone' $X['mobilePhone'] } else { '' }; $my = if ($Y.ContainsKey('mobilePhone')) { Get-Canon 'mobilePhone' $Y['mobilePhone'] } else { '' }
+  if ($email -or ($mx.Length -ge 7 -and $mx -eq $my)) { return 'maybe' }
+  return 'different'
+}
+
 # Echo suppression: a change whose changeKey equals the one we recorded after OUR last write is our own write coming back via delta.
 function Test-IsEcho([string]$ChangeKey, [string]$LastWrittenChangeKey) {
   return ($ChangeKey -and $LastWrittenChangeKey -and ($ChangeKey -eq $LastWrittenChangeKey))
 }
 
-Export-ModuleMember -Function Get-CanonDigest, Invoke-SyncPair, Merge-ContactFields, Test-ContactEqual, Test-Shared, Test-IsEcho, Copy-Contact, Get-ChangedFields, Get-MatchKeys
+Export-ModuleMember -Function Get-Canon, Compare-Person, Get-CanonDigest, Invoke-SyncPair, Merge-ContactFields, Test-ContactEqual, Test-Shared, Test-IsEcho, Copy-Contact, Get-ChangedFields, Get-MatchKeys

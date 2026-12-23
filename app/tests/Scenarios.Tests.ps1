@@ -20,9 +20,12 @@ Edit-TestContact $c 'jobTitle' 'Alpha' *> $null
 Check (@(Get-TestContacts $c | Where-Object { $_['jobTitle'] -eq 'Alpha' }).Count -eq 1) 'changes a field of the picked contact'
 Check ($global:M['a'].items[$real]['jobTitle'] -eq 'Boss') 'never touches a real contact'
 Show-TestContacts $c *> $null
+Remove-TestContact $c *> $null      # picks number 2 again
+$dt = @(Get-TestContacts $c | Where-Object { @($_['categories']) -contains 'Deleted' }); Check ($dt.Count -eq 1 -and @(Get-TestContacts $c).Count -eq 2) 'deleting a shared test contact tags it Shared + Deleted'
+Hide-TestContact $c *> $null; Check (@(Get-TestContacts $c).Count -eq 1 -and $global:M['a'].items.ContainsKey($real)) 'making one disappear removes just that one'
 function Read-Host { param($p) 'YES' }
 Remove-TestContact $c -All *> $null
 Check (@(Get-TestContacts $c).Count -eq 0 -and $global:M['a'].items.ContainsKey($real)) 'clean-up deletes ZZ-Test contacts only'
 $bad = $false; try { Remove-TestContact $c -All *> $null } catch { $bad = $true }; Check (-not $bad) 'clean-up with nothing to delete is harmless'
-Check ($Guides.Count -eq 7 -and (@($Guides.Values | Where-Object { @($_.Steps | Where-Object { $_[0] -eq 'EXPECT' }).Count -ge 1 }).Count -eq 7)) 'every guide says what to expect'
+Check ($Guides.Count -eq 8 -and (@($Guides.Values | Where-Object { @($_.Steps | Where-Object { $_[0] -eq 'EXPECT' }).Count -ge 1 }).Count -eq 8)) 'every guide says what to expect'
 "$pass passed, $fail failed"; if ($fail) { exit 1 }

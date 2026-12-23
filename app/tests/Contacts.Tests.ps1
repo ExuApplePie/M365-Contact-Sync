@@ -1,0 +1,46 @@
+<#  Managing contacts from the window, against a fake mailbox, followed by real syncs.   .\tests\Contacts.Tests.ps1  #>
+$Seed = 1; . (Join-Path $PSScriptRoot 'PeerHarness.ps1')
+foreach ($mod in 'GraphClient', 'Restore', 'Contacts') { Import-Module (Join-Path $PSScriptRoot "..\src\$mod.psm1") -Force }
+. (Join-Path $PSScriptRoot '..\tools\Restore-Core.ps1')
+$w = New-World; $f = Join-Path $w.dirA 'change.json'
+$global:InnerGet = $w.cA.Get; $w.cA.Get = { param($s, $id) $c = & $global:InnerGet $s $id; if ($c) { $b = ConvertTo-GraphBody $c; $b['id'] = $c['_id']; if ($c['_syncId']) { $b['singleValueExtendedProperties'] = @(@{ id = 'String {b6c1f1a2-7d34-4a58-9e0f-3c2d8a5e1f90} Name ContactSyncId'; value = $c['_syncId'] }) }; $c['_raw'] = $b }; $c }
+$global:InnerPatch = $w.cA.Patch; $w.cA.Patch = { param($s, $id, $c, $fl, $et, $d) $r = & $global:InnerPatch $s $id $c $fl $et $d; $r['_syncId'] = ''; $r['_private'] = $false; $r }      # as the real service may answer
+function Do-It($ch) { [IO.File]::WriteAllText($f, ($ch | ConvertTo-Json -Depth 6)); try { Invoke-ContactsRun -Client $w.cA -Store $w.sA -ChangeFile $f; $r = Get-StoreJson $w.sA 'reports/contacts-result.json'; $r['error'] = ''; $r } catch { @{ error = $_.Exception.Message; rows = @(); removed = @(); failed = @() } } }
+function Rows { Invoke-ContactsRun -Client $w.cA -Store $w.sA -List; $r = @{}; foreach ($x in @((Get-StoreJson $w.sA 'reports/contacts.json').items)) { $r[$x.name] = $x }; $r }
+function Save($name, $fields, $share = $null) { $x = (Rows)[$name]; $b = @{}; foreach ($k in $fields.Keys) { $b[$k] = $x.fields[$k] }; Do-It @{ op = 'save'; id = $x.id; fields = $fields; before = $b; share = $share } }
+
+Check ((Rows).Count -eq 0) 'an empty mailbox gives an empty list'
+$r = Do-It @{ op = 'create'; share = $true; fields = @{ displayName = ' Ann Lee '; givenName = 'Ann'; surname = 'Lee'; companyName = "Caf$([char]0xE9) & Co"; emailAddresses = @('ann@x.com', ' '); mobilePhone = '07700 900123'; personalNotes = "one`r`ntwo"; businessAddress = @{ street = '1 High St'; city = 'Leeds' } } }
+$ann = Find-By 'a' 'Ann Lee'; Check (-not $r.error -and $ann -and @($ann['emailAddresses']).Count -eq 1 -and (Test-Shared $ann) -and $ann['businessAddress'] -match 'High St' -and -not (Test-Path $f)) 'a new contact is made, and the request file with personal data is gone' $r.error
+Round $w *> $null; $peer = Find-By 'b' 'Ann Lee'; Check ($peer -and $peer['companyName'] -eq "Caf$([char]0xE9) & Co" -and $peer['businessAddress'] -eq $ann['businessAddress']) 'the colleague gets it at the next sync'
+H-Edit 'a' $ann['_id'] @{ categories = @('Shared', 'Golf'); fileAs = 'Lee, Ann'; birthday = '1980-02-03' }
+$r = Save 'Ann Lee' @{ jobTitle = 'CFO'; surname = 'Leeds'; displayName = 'Ann Leeds' }; $c = Find-By 'a' 'Ann Leeds'
+Check (-not $r.error -and $c['jobTitle'] -eq 'CFO' -and $c['fileAs'] -eq 'Leeds, Ann' -and $c['birthday'] -eq '1980-02-03' -and $c['mobilePhone'] -eq '07700 900123' -and (@($c['categories']) -join ',') -eq 'Shared,Golf') 'an edit changes only what was edited; sorting name follows' $r.error
+Round $w *> $null; Check ((Find-By 'b' 'Ann Leeds')['jobTitle'] -eq 'CFO') 'the edit reaches the colleague'
+$x = (Rows)['Ann Leeds']; H-Edit 'a' $x.id @{ jobTitle = 'Chair' }; $r = Do-It @{ op = 'save'; id = $x.id; fields = @{ jobTitle = 'CEO' }; before = @{ jobTitle = $x.fields.jobTitle } }
+Check ($r.error -match 'while you were editing' -and (Find-By 'a' 'Ann Leeds')['jobTitle'] -eq 'Chair') 'a field changed in Outlook meanwhile is not overwritten'
+$r = Do-It @{ op = 'save'; id = $x.id; fields = @{ companyName = 'Acme' }; before = @{ companyName = $x.fields.companyName } }; $c = Find-By 'a' 'Ann Leeds'; Check (-not $r.error -and $c['companyName'] -eq 'Acme' -and $c['jobTitle'] -eq 'Chair') '... but another field can be saved' $r.error
+$r = Save 'Ann Leeds' @{ department = 'Tax' }; Check ($r.rows[0].linked -and $r.rows[0].shared) 'after a save the app still knows that the contact is linked'
+$n = $global:M['a'].writes; $r = Save 'Ann Leeds' @{ companyName = 'Acme' }; Check (-not $r.error -and $global:M['a'].writes -eq $n) 'nothing changed: nothing written'
+$r = Save 'Ann Leeds' @{ companyName = 'ACME' }; Check ((Find-By 'a' 'Ann Leeds')['companyName'] -ceq 'ACME') 'a change of capitals only is saved in my own Outlook'
+$id = $x.id; $global:M['a'].beforePatch = { H-Edit 'a' $id @{ department = 'X' } }; $r = Save 'Ann Leeds' @{ jobTitle = 'CEO' }; Check ($r.error -match 'same moment' -and (Find-By 'a' 'Ann Leeds')['jobTitle'] -eq 'Chair') 'a change in the very same second is not overwritten'
+$r = Do-It @{ op = 'save'; id = 'gone'; fields = @{}; before = @{} }; Check ($r.error -match 'no longer in your Outlook') 'a contact that is gone is explained'
+$bo = H-Add 'a' (Ann @{ displayName = 'Bob Ray'; emailAddresses = @('bob@x.com'); mobilePhone = '1234567'; categories = @('Golf') }); $pr = H-Add 'a' (Ann @{ displayName = 'Priv'; emailAddresses = @('p@x.com'); mobilePhone = '7654321'; categories = @(); _private = $true }); $global:M['a'].items[$pr]['_private'] = $true
+$r = Do-It @{ op = 'share'; items = @(@{ id = $bo; name = 'Bob Ray'; on = $true }, @{ id = $pr; name = 'Priv'; on = $true }, @{ id = 'gone'; name = 'Zed'; on = $true }) }
+Check ((@((Find-By 'a' 'Bob Ray')['categories']) -join ',') -eq 'Golf,Shared' -and @($r.failed).Count -eq 2 -and -not (Test-Shared (Find-By 'a' 'Priv')) -and @((Find-By 'a' 'Priv')['categories']).Count -eq 0) 'sharing several: other categories stay, Private is refused, one failure does not stop the rest'
+Round $w *> $null; Check ((Count 'b') -eq 2 -and (Rows)['Bob Ray'].linked) 'the newly shared contact reaches the colleague'
+# delete for both, change of mind, then really
+$b = (Rows)['Bob Ray']; $r = Do-It @{ op = 'delete'; id = $b.id; both = $true }; Check ($r.rows[0].going -and $r.rows[0].badge -and (Find-By 'a' 'Bob Ray')) 'delete for both: marked until the next sync'
+$r = Do-It @{ op = 'keep'; id = $b.id }; Round $w *> $null; Check (-not $r.rows[0].going -and (Count 'b') -eq 2) 'the mark can be taken back'
+[void](Do-It @{ op = 'delete'; id = $b.id; both = $true }); Round $w *> $null; Check (-not (Find-By 'a' 'Bob Ray') -and -not (Find-By 'b' 'Bob Ray')) 'delete for both: gone on both sides after the sync'
+# delete only mine: colleague keeps theirs, nobody is asked; restore brings it back
+$r = Do-It @{ op = 'delete'; id = $id; both = $false }; Check (@($r.removed)[0] -eq $id -and -not (Find-By 'a' 'Ann Leeds')) 'delete only mine: gone at once'
+$files = @(Get-ChildItem (Join-Path $w.sA.Root 'backups') -Filter '*-deleted.json'); Check ($files.Count -eq 1) 'a deleted contact is saved first'
+Round $w *> $null; $c = Find-By 'b' 'Ann Leeds'; Check ($c -and -not (Test-Shared $c) -and @((Get-StoreJson $w.sA 'reports/preview.json').attention.missing).Count -eq 0) 'the colleague keeps their copy and I am not asked about it'
+$k = Join-Path $w.dirA 'keys.txt'; [IO.File]::WriteAllText($k, $id); Invoke-RestoreRun -Client $w.cA -Store $w.sA -File $files[0] -Files $files -ApplyFile $k *> $null; Check ((Find-By 'a' 'Ann Leeds') -and -not (Test-Shared (Find-By 'a' 'Ann Leeds'))) 'and Restore brings it back'
+# restored before the next sync: still shared, and the old answer is forgotten
+$r = Do-It @{ op = 'create'; share = $true; fields = @{ displayName = 'Cy Fox'; emailAddresses = @('cy@x.com') } }; Round $w *> $null; $cy = (Rows)['Cy Fox'].id; [void](Do-It @{ op = 'delete'; id = $cy; both = $false })
+$cf = @(Get-ChildItem (Join-Path $w.sA.Root 'backups') -Filter '*-deleted.json' | Sort-Object Name)[-1]; [IO.File]::WriteAllText($k, $cy); Invoke-RestoreRun -Client $w.cA -Store $w.sA -File $cf -Files @($cf) -ApplyFile $k *> $null; Round $w *> $null
+Check ((Test-Shared (Find-By 'a' 'Cy Fox')) -and (Test-Shared (Find-By 'b' 'Cy Fox')) -and -not (& $w.sA.GetText 'decisions.json' | Select-String 'missing:')) 'deleted and restored before the sync: still shared'
+[void](& $w.sA.Lock 'run.lock' 30); $r = Do-It @{ op = 'keep'; id = $cy }; Check ($r.error -match 'sync is running') 'no changes while a sync runs'; & $w.sA.Unlock 'run.lock'
+"$pass passed, $fail failed"; if ($fail) { exit 1 }
