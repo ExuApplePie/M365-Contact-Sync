@@ -128,7 +128,7 @@ $Guides = [ordered]@{
   '8' = @{ Title = 'A contact disappears by accident (must NOT delete the other copy)'; Steps = @(
     @('SETUP', 'ZZ-Test One exists on both PCs and is in sync.'),
     @('PC 1',  'Option 7 (it disappears only here). Then check for changes in Contact Sync.'),
-    @('HUMAN', 'Contact Sync says it is no longer in your Contacts. Choose: put it back, delete it for both of us, or only the other person keeps it.'),
+    @('HUMAN', 'Contact Sync says it is no longer in your Contacts. Choose: put it back, delete it for the others too, or only the others keep it.'),
     @('BOTH',  'Sync on PC 1, then PC 2, then PC 1.'),
     @('EXPECT','Until you answer, PC 2 keeps its copy. After your answer, exactly what you chose has happened on both PCs.')) }
 }

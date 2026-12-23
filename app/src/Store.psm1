@@ -49,4 +49,12 @@ function New-FileStore([Parameter(Mandatory)][string]$Root) {
 function Get-StoreJson($Store, [string]$Name) { $t = & $Store.GetText $Name; if ($t) { ConvertTo-Hashtable ($t | ConvertFrom-Json) } else { $null } }
 function Set-StoreJson($Store, [string]$Name, $Object) { & $Store.PutText $Name ($Object | ConvertTo-Json -Depth 20) }
 
-Export-ModuleMember -Function ConvertTo-Hashtable, New-FileStore, Get-StoreJson, Set-StoreJson
+# Everybody I sync with, from the settings: "peers" (a list) or "peer" (one address, or several separated by commas). At most four, so five people with me.
+$script:MaxPeers = 4
+function Get-Peers($Cfg) {
+  $n = @(@($Cfg['peers']) + @($Cfg['peer']) | ForEach-Object { ([string]$_) -split '[\s,;]+' } | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)
+  if ($n.Count -gt $script:MaxPeers) { throw "You can sync with at most $script:MaxPeers colleagues, but config.json lists $($n.Count)." }
+  $n
+}
+
+Export-ModuleMember -Function Get-Peers, ConvertTo-Hashtable, New-FileStore, Get-StoreJson, Set-StoreJson

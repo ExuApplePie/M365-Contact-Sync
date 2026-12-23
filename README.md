@@ -3,7 +3,7 @@
 [![ci](https://github.com/ExuApplePie/M365-Contact-Sync/actions/workflows/ci.yml/badge.svg)](https://github.com/ExuApplePie/M365-Contact-Sync/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Contact Sync keeps shared contacts identical in two people's Microsoft 365 mailboxes. Each person has a real copy in their own Contacts folder, so shared contacts appear in every version of Outlook and in the phone's contacts and caller ID. All other contacts stay private.
+Contact Sync keeps shared contacts identical in the Microsoft 365 mailboxes of two to five people. Each person has a real copy in their own Contacts folder, so shared contacts appear in every version of Outlook and in the phone's contacts and caller ID. All other contacts stay private.
 
 It is a Windows desktop app written in PowerShell. It needs no server, no Azure subscription and no installation.
 
@@ -20,7 +20,7 @@ It is a Windows desktop app written in PowerShell. It needs no server, no Azure 
 
 ## Features
 
-- **Two-way sync.** Edits to different fields of the same contact are merged. Edits to the same field are reported as a conflict for you to settle.
+- **Sync for two to five people.** Edits to different fields of the same contact are merged, whoever made them. Different edits to the same field are reported as a conflict. One person settles it for everybody.
 - **Selective sharing.** Only contacts with the Outlook category `Shared` are synced.
 - **Preview before every change.** A manual sync lists what will change and waits for your approval.
 - **Automatic sync.** Optional. Runs about once a minute while the app is open and every 3 hours while it is closed.
@@ -30,31 +30,31 @@ It is a Windows desktop app written in PowerShell. It needs no server, no Azure 
 ## How it works
 
 ```
- Your mailbox  <-->  Your PC  <-->  SharePoint folder  <-->  Colleague's PC  <-->  Colleague's mailbox
+ Your mailbox  <-->  Your PC  <-->  SharePoint folder  <-->  Each colleague's PC  <-->  Their own mailbox
 ```
 
-Each person runs the app for their own mailbox. A sync publishes your shared contacts to a file in a private SharePoint folder, then imports your colleague's file into your Contacts folder. Neither person has access to the other's mailbox.
+Each person runs the app for their own mailbox. A sync publishes your shared contacts to a file in a private SharePoint folder, then imports your colleagues' files into your Contacts folder. Nobody has access to anybody else's mailbox.
 
 [Why this design](app/docs/WHY.md) covers the alternatives that were considered.
 
 ## Requirements
 
 - Windows 10 or 11 with Windows PowerShell 5.1 (included with Windows)
-- Two Microsoft 365 accounts with Exchange Online mailboxes
-- A SharePoint site that only those two people can open
+- Two to five Microsoft 365 accounts with Exchange Online mailboxes
+- A SharePoint site that only those people can open
 - A Microsoft 365 administrator for the one-time app registration
 
 ## Getting started
 
 1. **Register the app.** An administrator registers it in Microsoft Entra and gives it access to the SharePoint site. See [Part 2 and Part 3](app/docs/GETTING-STARTED.md#part-2-admin-register-the-app-about-10-minutes) of the setup guide.
-2. **Copy this folder to both PCs.**
-3. **Open the app.** Double-click `Contact-Sync.cmd`, enter your settings and sign in.
-4. **Test first.** Give a throwaway contact the category `Shared` and sync it on both PCs.
+2. **Copy this folder to everybody's PC.**
+3. **Open the app.** Double-click `Contact-Sync.cmd`, enter your settings and sign in. Everybody lists all the others as colleagues.
+4. **Test first.** Give a throwaway contact the category `Shared` and sync it on every PC.
 
 The [setup guide](app/docs/GETTING-STARTED.md) has every step in detail, including a recommended trial period before going live.
 
 > [!IMPORTANT]
-> Update both PCs at the same time. An older version rejects files written by a newer one and imports nothing until it is updated.
+> Update every PC at the same time. Versions with and without group support do not read each other's files: they import nothing from each other until both are updated. Nothing is lost in the meantime.
 
 ## Usage
 
@@ -63,8 +63,9 @@ Double-click `Contact-Sync.cmd`. To put an icon on your desktop, use the button 
 | To do this | Do this |
 |---|---|
 | Share a contact | Switch on **Shared** on the **Contacts** page, or add the category `Shared` in Outlook |
-| Stop sharing a contact | Switch **Shared** off. Both people keep their copy |
-| Delete a contact for both people | Open it, press **Delete contact** and choose **For both of us**. Your colleague decides about their copy |
+| Stop sharing a contact | Switch **Shared** off. Everybody keeps their copy, and the others go on sharing it with each other |
+| Delete a contact for everybody | Open it, press **Delete contact** and choose **For everybody** (**For both of us** if you are two). Each colleague decides about their own copy |
+| Add or remove a colleague | Change the list on everybody's **Settings** page. See [Changing who takes part](app/docs/USER-GUIDE.md#changing-who-takes-part) |
 | Sync now | Press **Check for changes**, review the list and approve it |
 | Sync automatically | Switch on **Sync automatically** at the bottom left |
 | Bring back a contact | Press **Restore contacts** and choose a backup |
@@ -90,7 +91,7 @@ The **Settings** page writes `app\config.json`. You can also copy [`config.examp
 | Setting | Description |
 |---|---|
 | `me` | Your email address |
-| `peer` | Your colleague's email address |
+| `peers` | Your colleagues' email addresses, one to four, for example `["ann@yourfirm.com", "bob@yourfirm.com"]`. With one colleague you can also use `"peer": "ann@yourfirm.com"` |
 | `sharePointSite` | Address of the SharePoint site |
 | `clientId`, `tenant` | Application ID and tenant ID from the app registration |
 | `sitesSelected` | `true` limits the app to that one SharePoint site |
@@ -112,7 +113,7 @@ To pause syncing on a PC, set `"enabled": false` in `app\data\control.json`.
 
 Local data is stored in `app\data`. The saved sign-in and the contact cache are encrypted for your Windows account. Backups, logs and conflict reports are **not** encrypted and contain contact details, so keep the folder on your PC.
 
-Anyone who can edit the SharePoint folder can change what you receive. Give only the two participants access.
+Anyone who can edit the SharePoint folder can change what you receive. Give only the participants access.
 
 ## Development
 

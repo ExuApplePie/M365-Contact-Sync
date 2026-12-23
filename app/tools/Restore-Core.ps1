@@ -20,5 +20,5 @@ function Invoke-RestoreRun($Client, $Store, $File, $Files, [switch]$List, [strin
   Set-StoreJson $Store "backups/$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))-restore.json" @($now | ForEach-Object { $_['_raw'] })
   $state = Get-StoreJson $Store 'state.json'; $bad = 0
   foreach ($t in $todo) { try { Write-Host "   $($t.Name): $(Invoke-RestoreItem $Client $t $state)" -ForegroundColor Green; $sid = [string]$t.Backup['_syncId']; if ($t.Kind -eq 'missing' -and $sid) { Set-PeerDecision $Store "missing:$sid" '' } } catch { $bad++; Write-Host "   $($t.Name): FAILED ($($_.Exception.Message))" -ForegroundColor Red } }
-  Write-Host "RESTORED: $($todo.Count - $bad) of $($todo.Count). Changes to shared contacts reach your colleague at your next sync."
+  Write-Host "RESTORED: $($todo.Count - $bad) of $($todo.Count). Changes to shared contacts are sent at your next sync."
 }

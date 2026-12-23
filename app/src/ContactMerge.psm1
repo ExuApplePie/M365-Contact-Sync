@@ -183,4 +183,4 @@ function Test-IsEcho([string]$ChangeKey, [string]$LastWrittenChangeKey) {
   return ($ChangeKey -and $LastWrittenChangeKey -and ($ChangeKey -eq $LastWrittenChangeKey))
 }
 
-Export-ModuleMember -Function Get-Canon, Compare-Person, Get-CanonDigest, Invoke-SyncPair, Merge-ContactFields, Test-ContactEqual, Test-Shared, Test-IsEcho, Copy-Contact, Get-ChangedFields, Get-MatchKeys
+Export-ModuleMember -Function Get-Canon, Get-SetItems, Compare-Person, Get-CanonDigest, Invoke-SyncPair, Merge-ContactFields, Test-ContactEqual, Test-Shared, Test-IsEcho, Copy-Contact, Get-ChangedFields, Get-MatchKeys
