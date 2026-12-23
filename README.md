@@ -17,7 +17,7 @@ It works because every shared contact is a real copy in **each person's own defa
 - **Only a deliberate delete travels:** give the contact the categories **Shared** and **Deleted**, and the next sync removes your copy and asks your colleague: delete theirs too, or keep it as a private contact. A contact that merely disappears (deleted in Outlook, moved to another folder, an accident) never deletes the other copy: Contact Sync asks what you meant. Removing the "Shared" category **unshares**: both copies are kept, unlinked, and the tag is removed from the other copy.
 - **Run it from a window** (`Contact-Sync.cmd`), let it run by itself for small everyday changes (about once a minute while the window is open, every 3 hours when it is closed), or use one PowerShell command ([docs/LOCAL.md](app/docs/LOCAL.md)): no server, no Azure, nothing to install, no permissions on anyone else's mailbox.
 
-## Status: be honest about what is proven
+## Status
 
 | Piece | State |
 |---|---|
