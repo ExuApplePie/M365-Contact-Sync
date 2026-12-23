@@ -18,7 +18,7 @@ Import-Module (Join-Path $PSScriptRoot 'Store.psm1')
 $script:F = Join-Path $PSScriptRoot '..\data\mailbox.json'
 function Load { ConvertTo-Hashtable ([IO.File]::ReadAllText($script:F) | ConvertFrom-Json) }
 function Save($h) { [IO.File]::WriteAllText($script:F, ($h | ConvertTo-Json -Depth 8)) }
-function New-GraphClient { param($Token, $MailboxA)
+function New-GraphClient { param($Token, $MailboxA, $CachePath)
   @{ ListAll = { param($s) $h = Load; , @($h.Values) }; Get = { param($s, $id) (Load)[$id] }
      Create = { param($s, $c, $sid) $h = Load; $n = @{}; foreach ($k in $c.Keys) { $n[$k] = $c[$k] }; $n['_id'] = [guid]::NewGuid().ToString(); $n['_etag'] = 'n'; $n['_syncId'] = $sid; $n['_private'] = $false; $n['_created'] = 'z'; $h[$n['_id']] = $n; Save $h; $n }
      Patch = { param($s, $id, $c, $f, $e, $d) $h = Load; foreach ($k in $f) { $h[$id][$k] = $c[$k] }; if ($null -ne $d) { $h[$id]['_syncId'] = $d }; Save $h; $h[$id] }
@@ -41,7 +41,7 @@ $r = Go '' @('-Live', '-Auto'); Check ($r.Code -eq 0 -and $r.Text -match 'waitin
 $r = Go '' @('-Live', '-Auto'); Check ($r.Code -eq 3 -and $r.Text -match 'please open Contact Sync and sign in' -and $r.Text -notmatch 'CategoryInfo') 'automatic run without a sign-in stops at once, in plain words' $r.Text
 Remove-Item (Join-Path $data 'expired.txt'); $r = Go '' @('-Reconcile'); Check ($r.Text -match 'RECONCILIATION') 'reconcile still works' $r.Text
 function Tool([string]$Name, [string[]]$More) { $o = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $app "tools\$Name") -Config (Join-Path $app 'config.json') -DataDir $data @More 2>&1 | Out-String); @{ Text = $o; Code = $LASTEXITCODE } }
-$r = Tool 'Manage-Contacts.ps1' @('-List'); $l = Get-StoreJson (New-FileStore $data) 'reports/contacts.json'; $an = @($l.items | Where-Object { $_.name -eq 'Ann Lee' })[0]; Check ($r.Code -eq 0 -and $an -and $an.shared) 'contacts tool: lists the contacts' $r.Text
+$r = Tool 'Manage-Contacts.ps1' @('-List'); Import-Module (Join-Path $PSScriptRoot '..\src\Contacts.psm1') -Force; $l = Read-ContactView $data 'b@f.com'; $an = @($l | Where-Object { $_.name -eq 'Ann Lee' })[0]; Check ($r.Code -eq 0 -and $an -and $an.shared) 'contacts tool: lists the contacts' $r.Text
 $ch = Join-Path $app 'my change.json'; [IO.File]::WriteAllText($ch, (@{ op = 'save'; id = $an.id; fields = @{ companyName = 'Bolt' }; before = @{ companyName = $an.fields.companyName } } | ConvertTo-Json)); $r = Tool 'Manage-Contacts.ps1' @('-ChangeFile', $ch); Check ($r.Code -eq 0 -and (Box 'Ann Lee')['companyName'] -eq 'Bolt') 'contacts tool: saves a change' $r.Text
 [IO.File]::WriteAllText($ch, '{"op":"keep","id":"nope"}'); $r = Tool 'Manage-Contacts.ps1' @('-ChangeFile', $ch); Check ($r.Code -eq 1 -and $r.Text -match 'ERROR: This contact is no longer' -and $r.Text -notmatch 'CategoryInfo') 'contacts tool: explains a problem in plain words' $r.Text
 [void](New-Item -ItemType Directory -Force (Join-Path $data 'backups')); [IO.File]::WriteAllText((Join-Path $data 'backups\29990101-000000-deleted.json'), '[{"_id":"z","displayName":"Zoe Zed","_syncId":""}]'); $r = Tool 'Restore-Contacts.ps1' @('-List'); $l = Get-StoreJson (New-FileStore $data) 'reports/restore.json'; Check ($r.Code -eq 0 -and $l.items[0].name -eq 'Zoe Zed' -and $l.backups[0].when -match 'one contact you deleted') 'restore tool: starts and lists' $r.Text

@@ -34,7 +34,7 @@ $steps = @(
     [IO.File]::WriteAllText((Join-Path $S.Store.Root 'fail.txt'), ''); Press $ui.PrimaryBtn },
   { $d_ = Get-StoreJson $S.Store 'decisions.json'; Say "dfail=$($S.Page) $($S.DelChoices.Count) $(@($d_.Keys).Count) $(Toast)"; [IO.File]::Delete((Join-Path $S.Store.Root 'fail.txt')); Press $ui.PrimaryBtn },
   { Say "ddone=$($S.Page) $(Toast) nav=$($ui.DeletesBtn.Content) left=$(Get-PendingCount)"; Shot '19-deletes-done'; Press $ui.ActivityBtn; Say "activity=$($S.Page) $($ui.ActivityBody.Children[0].Child.Children[1].Children[0].Text) lines=$($ui.ActivityBody.Children[3].Child.Children.Count)"; Shot '23-activity'; Press $ui.PeopleBtn },
-  { $win.UpdateLayout(); Say "people=$($ui.PeopleList.Items.Count) $($ui.PeopleCount.Text) $($ui.PrimaryBtn.Content) left=$(Test-Path (Join-Path $S.Store.Root 'reports\contacts.json'))"; $ui.PeopleSearch.Text = 'har finn'; $win.UpdateLayout(); Say "found=$($ui.PeopleList.Items.Count)"
+  { $win.UpdateLayout(); Say "people=$($ui.PeopleList.Items.Count) $($ui.PeopleCount.Text) $($ui.PrimaryBtn.Content) left=$([bool]([IO.File]::ReadAllText((Join-Path $S.Store.Root 'contacts-view.cache')) -match 'Ann|harbour'))"; $ui.PeopleSearch.Text = 'har finn'; $win.UpdateLayout(); Say "found=$($ui.PeopleList.Items.Count)"
     $k = Row-Part 'Finn Cole' ([Windows.Controls.CheckBox]); $k.IsChecked = $true; Press $k; $ui.PeopleSearch.Text = ''; Say "pending=$($ui.PrimaryBtn.Content)"; Shot '13-contacts'; Press $ui.PrimaryBtn },
   { Say "shared=$(Toast) $($ui.PeopleCount.Text)"; Press $ui.PrimaryBtn; Say "form=$($S.Page) $($ui.EditTitle.Text)"; $ui.FFirst.Text = 'Hana'; $ui.FLast.Text = 'Mori'; Say "name=$($ui.FName.Text)"; $ui.FEmail.Text = "hana@"; $ui.FShare.IsChecked = $true; Press $ui.PrimaryBtn; Say "bad=$($ui.EditError.Text)"; Shot '14-new'
     $ui.FEmail.Text = "hana@mori.example`r`nh.mori@home.example"; $ui.FMobile.Text = '07700 900888'; $ui.FCity.Text = 'Leeds'; $ui.FNotes.Text = "Line 1`r`nLine 2"; Press $ui.PrimaryBtn },
@@ -45,14 +45,16 @@ $steps = @(
   { Say "mine=$(Toast) $($ui.PeopleList.Items.Count)"; [IO.File]::WriteAllText((Join-Path $S.Store.Root 'run.lock'), [string]$PID); Press (Row-Part 'Ann Lee' ([Windows.Controls.Button])); $ui.FJob.Text = 'Lost?'; Press $ui.PrimaryBtn },
   { Say "failed=$($S.Page) $($ui.FJob.Text) $($ui.EditError.Text)"; [IO.File]::Delete((Join-Path $S.Store.Root 'run.lock')); $ui.FJob.Text = 'Judge'; Press $ui.RestoreBtn },
   { $c = $ui.RestoreItems.Children[0]; $c.IsChecked = $true; Press $c; Say "restore=$($ui.PrimaryBtn.Content)"; Shot '9-restore'; Press $ui.PrimaryBtn },
-  { Say "restored=$($ui.Headline.Text)"; [IO.File]::WriteAllText((Join-Path $S.Store.Root 'fail.txt'), ''); Press $ui.PrimaryBtn },
+  { Say "restored=$($ui.Headline.Text)"; $f_ = Join-Path $S.Store.Root 'mailbox.json'; $h_ = ConvertTo-Hashtable ([IO.File]::ReadAllText($f_) | ConvertFrom-Json); foreach ($c_ in $h_.Values) { if ($c_.displayName -eq 'Hana Mori') { $c_.jobTitle = 'Umpire'; $c_._etag = 'W/new' } }; [IO.File]::WriteAllText($f_, ($h_ | ConvertTo-Json -Depth 8))
+    $S.People = $null; Press $ui.PeopleBtn; $j_ = { @($S.People.Values | Where-Object { $_.name -eq 'Hana Mori' })[0].fields.jobTitle }; Say "cached=$($S.Page) [$(& $j_)] $($ui.PeopleCount.Text)" },
+  { Say "refreshed=$($S.Page) $(@($ui.PeopleList.ItemsSource | Where-Object { $_.name -eq 'Hana Mori' })[0].fields.jobTitle) $($ui.PeopleCount.Text)"; Press $ui.HomeBtn; [IO.File]::WriteAllText((Join-Path $S.Store.Root 'fail.txt'), ''); Press $ui.PrimaryBtn },
   { Say "error=$($ui.Headline.Text) | $($ui.Sub.Text)"; Shot '10-error'; Show-Setup; Say "setup=$($ui.SMe.Text)"; $ui.SPeer.Text = 'b@f.com'; Press $ui.SaveBtn; Say "same=$($ui.SetupError.Text)"; Shot '11-settings'; $ui.SPeer.Text = 'pat.lee@f.com'; $ui.SSite.Text = 'https://x.sharepoint.com/sites/c'; Press $ui.SaveBtn; Say "saved=$(Toast)"; Show-Toast 'bad' 'This one stays.'; Press $ui.HomeBtn },
   { Shot '12-toasts'; $ui.Toasts.Children.Clear(); [void]$win.Dispatcher.BeginInvoke([Action]{ Say "no=$(Confirm-Box 'x' 'Second question')"; $win.Close() }) })
 $script:step = 0; $script:wait = ''; $script:t0 = Get-Date
 $drv = New-Object Windows.Threading.DispatcherTimer; $drv.Interval = [TimeSpan]::FromMilliseconds(300)
 $drv.add_Tick({ try {
   if (((Get-Date) - $script:t0).TotalSeconds -gt 75) { Say "TIMEOUT at step $script:step page $($S.Page)"; $drv.Stop(); $win.Close(); return }
-  if ($S.Page -eq 'BusyPage') { return }; if ($script:step -eq 1 -and $S.Page -ne 'SignInPage') { return }; if ($script:step -gt 1 -and $S.Page -eq 'SignInPage') { return }
+  if ($S.Page -eq 'BusyPage' -or $S.Fresh) { return }; if ($script:step -eq 1 -and $S.Page -ne 'SignInPage') { return }; if ($script:step -gt 1 -and $S.Page -eq 'SignInPage') { return }
   $i = $script:step; $script:step++; . $steps[$i]; if ($script:step -ge $steps.Count) { $drv.Stop() } } catch { Say "HOOK ERROR step $script:step $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"; $drv.Stop(); $win.Close() } })
 $drv.Start()
 $dlg = New-Object Windows.Threading.DispatcherTimer; $dlg.Interval = [TimeSpan]::FromMilliseconds(200)      # its own timer: the other one stands still while a question is open
@@ -79,7 +81,8 @@ Check ($t -match 'dialog=First sync on this PC enabled=False' -and $t -match 'di
 Check ($t -match 'saved=Settings saved') 'saving is confirmed with a toast'
 Check ($t -match 'restore=Put back 1 contact' -and $t -match 'restored=Contacts put back') 'restore page works'
 Check ($t -match 'error=That did not work \| No connection' -and $t -match 'same=The two addresses are the same') 'errors and wrong settings are explained in plain words'
-Check ($t -match 'people=7 7 contacts, 6 shared New contact left=False' -and $t -match 'found=1' -and $t -match 'byphone=1') 'contacts page: list, search by words and by phone number; no copy left on disk'
+Check ($t -match 'people=7 7 contacts, 6 shared New contact left=False' -and $t -match 'found=1' -and $t -match 'byphone=1') 'contacts page: list, search by words and by phone number; the copy on disk is encrypted'
+Check ($t -match 'cached=PeoplePage \[\] .*Checking Outlook' -and $t -match 'refreshed=PeoplePage Umpire \d+ contacts, \d+ shared\r?\n') 'contacts page: the saved list shows at once, then what changed in Outlook appears'
 Check ($t -match 'pending=Save 1 change' -and $t -match 'shared=1 change saved' -and @((Box 'Finn Cole')[0]['categories']) -contains 'Shared') 'contacts page: a switch shares a contact after Save'
 $ha = (Box 'Hana Mori')[0]; Check ($t -match 'name=Hana Mori' -and $t -match 'bad="hana@" does not look' -and $t -match 'added=Saved\. Sending it to Pat' -and @($ha['emailAddresses']).Count -eq 2 -and @($ha['categories']) -contains 'Shared') 'contacts page: a new contact, with a wrong address explained first'
 Check ($t -match 'edit=Ann Lee Counsel' -and $t -match 'stay=EditPage Judge' -and $t -match 'edited=Saved' -and (Box 'Ann Lee')[0]['jobTitle'] -eq 'Judge') 'contacts page: an edit is saved, and leaving asks first'

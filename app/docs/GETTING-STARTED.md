@@ -311,6 +311,8 @@ After the first sign-in, `Sync-Contacts.ps1` saves the sign-in in `data\auth.cac
 - **Sign out on a PC:** double-click `Sign-Out.cmd` (or delete `data\auth.cache`). Do this if a PC is lost, handed on or retired. An admin can also revoke a person's sessions in Entra.
 - **Safety:** anyone who can use that Windows account can run the sync as that person. Lock the PC when away. The file is in `data\`, which is git-ignored.
 
+**Saved contacts.** So that they need not be downloaded every time, your contacts are kept in `data\contacts.cache` and `data\contacts-view.cache`, encrypted the same way. Only contacts that changed in Outlook are downloaded again. Signing out removes both files, and it is always safe to delete them.
+
 ## Appendix: the readable log, conflicts and deletes
 
 **Log of every run.** Each sync (test runs too) writes a plain-text log to `data\logs\<date>_<time>_LIVE.txt` (or `_TEST.txt`), and a copy of the newest to `data\logs\latest.txt`. It says in plain sentences what happened, for example `CREATED the contact "Ann Lee" in your Contacts`, `EDITED the contact ...: Job title: was "CFO", now "Director"` and `DELETED the contact ... from your Contacts`. One section lists the changes made to **your** contacts (coming from your colleague); another lists the changes that were sent to your colleague (your new shares, edits, deletes and unshares). It also lists conflicts still open and possible duplicates. Test runs say `WOULD CREATE`, `WOULD EDIT`, `WOULD DELETE`. It contains contact names and values, so keep it private (the `data` folder is git-ignored). Each log starts with the run number, what started it and how long it took. The `data\audit\*.jsonl` files stay as the technical record and carry the same run number.
