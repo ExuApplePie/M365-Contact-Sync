@@ -30,9 +30,9 @@ function Invoke-GraphRest([string]$Method, [string]$Uri, [scriptblock]$Token, $B
     try {
       if ($null -ne $Body) {
         $bytes = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 10 -Compress))
-        return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $h -Body $bytes -ContentType 'application/json; charset=utf-8'
+        return Invoke-RestMethod -TimeoutSec 100 -Method $Method -Uri $Uri -Headers $h -Body $bytes -ContentType 'application/json; charset=utf-8'
       }
-      return Invoke-RestMethod -Method $Method -Uri $Uri -Headers $h
+      return Invoke-RestMethod -TimeoutSec 100 -Method $Method -Uri $Uri -Headers $h
     } catch {
       if ($Method -ne 'POST' -and $n -lt 4 -and (Test-TransientNetworkError $_)) {
         Write-Host "   (connection hiccup, trying again in $([int][math]::Pow(2, $n + 1))s...)" -ForegroundColor DarkYellow; Start-Sleep -Seconds ([int][math]::Pow(2, $n + 1)); continue

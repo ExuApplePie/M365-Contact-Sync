@@ -15,7 +15,7 @@ Domain: base, A, B each absent or one of 12 contacts (4 values x 3 tag states), 
 | P3/P4 | With no conflict, both copies end equal, with the changed side's value. No one-sided edit is ever lost. |
 | P5 | If both sides changed a field differently, neither copy is overwritten and the conflict is reported. |
 | P6 | A real edit on one side beats a delete on the other, on both sides. |
-| P7 | A delete propagates when the other copy is unchanged, ignoring case, spacing and blank-vs-missing. |
+| P7 | (Decision function only; the engine calls it for a delete only after an explicit marker, never because a contact is missing.) A delete propagates when the other copy is unchanged, ignoring case, spacing and blank-vs-missing. |
 | P8 | Symmetry: swapping the two mailboxes mirrors the result. |
 | P9 | Equal copies cause no writes. |
 | P10 | An untagged or Private contact with no link is never updated, deleted or merged. |

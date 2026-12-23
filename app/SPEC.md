@@ -1,5 +1,8 @@
 # Contact sync: design spec (v0.1, awaiting export results)
 
+> **Historical.** This was the first design (one central engine in Azure). The tool is now peer to peer; [LOCAL.md](docs/LOCAL.md) describes it and the comments above `Resolve-Contact` in [PeerEngine.psm1](src/PeerEngine.psm1) state the current rules.
+> Rules that replaced the ones below: a delete needs the categories `Shared` + `Deleted` or an explicit choice (a missing contact never deletes anything); linking needs a matching name, not only a phone number or email address; only the `Shared` category is synced.
+
 Goal: every contact tagged "Shared" exists in each person's DEFAULT Contacts folder and stays consistent.
 Untagged contacts are never read-modified, written or deleted.
 

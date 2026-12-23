@@ -184,7 +184,7 @@ Check ($r.Status -eq 'peer-snapshot-invalid' -and (Count 'b') -eq 1 -and $global
 $w = New-World; 1..4 | ForEach-Object { [void](H-Add 'a' (Ann @{ displayName = "P$_"; emailAddresses = @("p$_@x.com") })) }; Round $w
 $ids = @($global:M['a'].items.Keys); $ids | ForEach-Object { H-Del 'a' $_ }
 $r = RunA $w -Live -Max 2
-Check ($r.Status -eq 'aborted-snapshot-shrink') 'mass delete: publish aborted before it can propagate'
+Check ($r.Status -eq 'aborted-write-cap' -and (Count 'a') -eq 4) 'mass delete: stopped before anything is deleted'
 $w = New-World; 1..3 | ForEach-Object { [void](H-Add 'a' (Ann @{ displayName = "Q$_"; emailAddresses = @("q$_@x.com") })) }; Round $w
 $r = RunB $w -Live -Max 1
 Check ($r.Status -in 'aborted-write-cap', 'ok') 'write cap enforced on import' $r.Status
@@ -243,7 +243,8 @@ for ($i = 0; $i -lt $Iterations; $i++) {
   foreach ($sid in $sidsA) {
     $x = @($global:M['a'].items.Values | Where-Object { $_['_syncId'] -eq $sid })[0]; $y = @($global:M['b'].items.Values | Where-Object { $_['_syncId'] -eq $sid })[0]
     if ($y -and -not $conf.ContainsKey($sid)) { Check (Test-ContactEqual $x $y) 'converged: linked copies equal' "$tag $((Get-ChangedFields $x $y) -join ',') :: $($hist -join ' ; ')" }
-    if (-not $y -and (Test-Shared $x)) { Check $false 'shared contact missing on the other side' "$tag $($hist -join ' ; ')" }
+    # untagged and then deleted before a sync looks the same as an accident: fine only if that person is being asked what they meant
+    if (-not $y -and (Test-Shared $x)) { $ask = @((Get-StoreJson $w.sB 'reports/preview.json').attention.missing | Where-Object { $_ -and $_.sid -eq $sid }); Check ($ask.Count -eq 1) 'shared contact missing on the other side and nobody is asked' "$tag $($hist -join ' ; ')" }
   }
   # idempotent once settled
   $wa = $global:M['a'].writes; $wb = $global:M['b'].writes; Round $w
