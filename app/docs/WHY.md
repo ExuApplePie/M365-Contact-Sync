@@ -25,8 +25,10 @@ Conclusion: the only location every client supports is a contact in **your own m
 
 ## Design choices worth knowing
 
+- **A version for every field.** With three or more people, the same value can arrive through several files, some of them old. Comparing with "what I last saw" is then not enough: an old copy would look like a new edit. Each field therefore records whose edits it already contains, so a file that is only behind is never mistaken for a change, and a real conflict is one where neither side knew of the other's edit.
+- **Five people at most.** That is the size it was built and tested for. Nothing in the file format depends on it.
 - **Delta queries** find *which* contacts changed; each is then read in full (delta results are not relied on for extended properties).
-- **Three-way merge** against a stored base is what stops silent overwrites; the base is the only memory the system needs.
+- **Three-way merge** against a stored base finds what *you* changed since the last sync. Together with the field versions it stops silent overwrites.
 - **Outlook Private flag overrides the tag** so a contact marked private can never leak.
 - **Dry-run and two-key arming** because mistakes in a sync tool are unrecoverable at scale: the first week should change nothing.
-- **PowerShell, no installs:** Windows PowerShell 5.1 is already on both PCs, and Azure Automation runs PowerShell.
+- **PowerShell, no installs:** Windows PowerShell 5.1 is already on every PC, and Azure Automation runs PowerShell.

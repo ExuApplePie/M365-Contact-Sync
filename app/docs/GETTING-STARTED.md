@@ -1,8 +1,10 @@
 # Getting started: everything in order
 
-> **The short way:** an administrator does Parts 2 and 3 once. Then each of you double-clicks `Contact-Sync.cmd`, fills in the settings page (the second person can load the first person's settings file) and presses **Check for changes**. The other parts explain the details and the command-line way.
+> **The short way:** an administrator does Parts 2 and 3 once. Then each of you double-clicks `Contact-Sync.cmd`, fills in the settings page (the others can load the first person's settings file) and presses **Check for changes**. The other parts explain the details and the command-line way.
 >
-> **Updating from an earlier version: update both PCs before anyone syncs again.** Until then the older copy says the file is damaged and changes nothing.
+> **Updating from an earlier version: update every PC before anyone syncs again.** A copy with group support (up to five people) and one without it do not read each other's files. Until both are updated they import nothing from each other, and nothing is lost.
+>
+> **More than two people:** this guide describes two people, A and B. For a group of up to five, C, D and E do the same as B. Everybody lists all the others in `peers`, and all of them, and nobody else, get access to the SharePoint site. See [Changing who takes part](USER-GUIDE.md#changing-who-takes-part).
 
 > **Folder layout:** the main folder holds `Contact-Sync.cmd` (the window), and `Test-Sync.cmd` and `Sync-Now.cmd` (the same as text). Everything else lives in the `app` folder. Every PowerShell command in this guide is run **from inside the `app` folder** (`cd app`), and `config.json` goes in `app`.
 
@@ -16,7 +18,7 @@ Names used below: **you** = `you@yourfirm.com` (call this person A), **colleague
 
 ---
 
-## Part 0: put the folder on both PCs
+## Part 0: put the folder on every PC
 
 Copy the whole `contact-sync` folder to each PC (for example `C:\Users\<you>\contact-sync`).
 
@@ -66,7 +68,7 @@ There is no secret or certificate to create: this kind of app has none, and noth
 
 ## Part 3 [admin]: choose the SharePoint site and give the app only that site
 
-1. Pick or create a SharePoint site that **only the two of you** are members of, with edit access. It will hold your clients' contact data. Note its address, for example `https://yourfirm.sharepoint.com/sites/Firm`.
+1. Pick or create a SharePoint site that **only the participants** are members of, with edit access. It will hold your clients' contact data. Note its address, for example `https://yourfirm.sharepoint.com/sites/Firm`.
 2. From the `contact-sync` folder, as the admin:
 
    ```powershell
@@ -124,7 +126,7 @@ Dry-run is the default: it shows what **would** happen to **your own** mailbox, 
 
 Tag one or two harmless test contacts first (see Part 6 below for how), or just run it on your real data to see the plan:
 
-First fill in your `config.json` (copy `config.example.json`, see the Appendix at the end): your address, your colleague's, the site, client id and tenant id. Then **double-click `Test-Sync.cmd`** (or run `.\Sync-Contacts.ps1` in PowerShell). That is the whole of Part 5. Colleague: same file with `me` and `peer` swapped.
+First fill in your `config.json` (copy `config.example.json`, see the Appendix at the end): your address, your colleagues' in `peers`, the site, client id and tenant id. Then **double-click `Test-Sync.cmd`** (or run `.\Sync-Contacts.ps1` in PowerShell). That is the whole of Part 5. Colleague: the same file with their own address in `me`, and everybody else's in `peers`.
 
 Sign in as yourself when prompted. The first run creates a `data` folder next to the script with `control.json` set to dry-run.
 
@@ -216,7 +218,7 @@ Phone note: Outlook mobile only copies contacts to the phone's contacts (and so 
 - A change takes **two runs** to make a round trip (yours, then theirs).
 - Delete a shared contact **for both of you**: add the category **Deleted** next to `Shared`, then sync. Your colleague decides on their **Deletes** page whether to delete their copy or keep it privately. If your colleague changed it and you had not seen that, it is kept.
 - Only deleting it in Outlook (or moving it) does **not** delete your colleague's copy: Contact Sync asks what you meant.
-- Remove the `Shared` category: **unshare**. Both copies stay, unlinked, and the tag is removed from the other copy.
+- Remove the `Shared` category: **unshare**. All copies stay. If you are two, the tag is removed from the other copy as well; in a group, the others go on sharing.
 - Conflicts (you both changed the same field differently): neither is overwritten. They are listed in `data\conflicts\open.md`. Choose a value in the window, or edit either copy so both match.
 
 ## Safety switches
@@ -243,6 +245,7 @@ Built-in brakes: when you sync yourself, you see the list and decide. The automa
 | Status `needs-approval` | More changes than the automatic sync may make. Open Contact Sync and look at the list |
 | Status `peer-snapshot-old` | Your colleague's file is older than the last one you received. Ask them to sync once |
 | Status `peer-snapshot-newer` | Your colleague has a newer version of the tool: update this PC |
+| Status `peer-snapshot-outdated` | Your colleague still has an older version of the tool: update that PC |
 | Status `locked` | A sync is running right now. Try again in a minute |
 | A contact is missing on the other side | Tagged exactly `Shared`? Not Private? Have both of you run since? |
 | `needsReview` > 0 | A tagged contact has an untagged look-alike in the other mailbox. Tag both, or delete one |
@@ -254,15 +257,15 @@ When asking for help, send: the exact error text, the newest file in `data\audit
 - An end-to-end automated test against real mailboxes for this design (use the manual `ZZ-Test` steps above instead).
 - Real-tenant verification of: sign-in with your app, the SharePoint grant and folder creation, writing the hidden sync ID to a contact, and what DELETE does to a contact (expected: moves to Deleted Items).
 
-Other documents: [README](../../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (for both of you day to day), [WHY.md](WHY.md) (why this design).
+Other documents: [README](../../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (day to day), [WHY.md](WHY.md) (why this design).
 
 ---
 
 ## Appendix: save your settings in config.json
 
-Instead of typing the long command each time, copy `config.example.json` to `config.json` (same folder as `Sync-Contacts.ps1`), fill in your values, then run `.\Sync-Contacts.ps1` with no parameters, or double-click `Test-Sync.cmd` (add `-Live` when going live). Anything you type on the command line overrides the file. Allowed settings: `me`, `peer`, `sharePointSite`, `library`, `folder`, `exchangeDir`, `dataDir`, `tenant`, `clientId`, `maxWrites`, `maxDeletes`, `retentionDays`, `sitesSelected`.
+Instead of typing the long command each time, copy `config.example.json` to `config.json` (same folder as `Sync-Contacts.ps1`), fill in your values, then run `.\Sync-Contacts.ps1` with no parameters, or double-click `Test-Sync.cmd` (add `-Live` when going live). Anything you type on the command line overrides the file. Allowed settings: `me`, `peers` (or `peer` for one colleague), `sharePointSite`, `library`, `folder`, `exchangeDir`, `dataDir`, `tenant`, `clientId`, `maxWrites`, `maxDeletes`, `retentionDays`, `sitesSelected`.
 
-`config.json` is git-ignored, so the addresses, client ID and tenant ID never go to the public repo. None of them is a password (this tool has no secret), but do not commit them anyway. Share the filled-in file with your colleague over Teams, changing `me` and `peer` for their copy.
+`config.json` is git-ignored, so the addresses, client ID and tenant ID never go to the public repo. None of them is a password (this tool has no secret), but do not commit them anyway. Share the filled-in file with your colleague over Teams, changing `me` and `peers` for their copy (**Settings**, **Choose file** does this for you).
 
 `tools\Export-Contacts.ps1` and `tools\Grant-SiteAccess.ps1` read the same `config.json`: `me` (the mailbox to export), `sharePointSite`, `clientId` (the app to grant) and `tenant`. With the file filled in, `.\tools\Export-Contacts.ps1` and `.\tools\Grant-SiteAccess.ps1` need no parameters. Granting needs the explicit `-Grant` switch; by default `Grant-SiteAccess.ps1` only lists who has access.
 

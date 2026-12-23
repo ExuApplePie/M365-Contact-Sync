@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Sync shared contacts with your colleague WITHOUT ever touching their mailbox. Each of you runs this on your own PC.
+  Sync shared contacts with one to four colleagues WITHOUT ever touching their mailboxes. Each of you runs this on your own PC.
   No Azure, no server, no installs: stock Windows PowerShell 5.1.
 
 .DESCRIPTION
   A run does two things, both to YOUR mailbox only:
     1. publishes your "Shared" contacts to  <ExchangeDir>\snapshot-<you>.json   (you are the only writer of that file)
-    2. imports your colleague's            <ExchangeDir>\snapshot-<them>.json   into YOUR default Contacts folder
+    2. imports each colleague's            <ExchangeDir>\snapshot-<them>.json   into YOUR default Contacts folder
   The exchange location is a SharePoint document library (-SharePointSite: the tool reads/writes it directly, nothing to sync)
   or any shared folder (-ExchangeDir), for example a OneDrive-synced library
   (see docs\LOCAL.md). You sign in as yourself; you never need any permission on their mailbox.
@@ -24,7 +24,7 @@
 [CmdletBinding()]
 param(
   [string]$Me,                                   # your address: must be the account you sign in with (or set "me" in config.json)
-  [string]$Peer,                                 # your colleague's address (or "peer" in config.json)
+  [string[]]$Peer,                               # your colleagues' addresses, separated by commas (or "peer" / "peers" in config.json)
   [string]$Config,   # optional settings file, see config.example.json (git-ignored)
   # WHERE you and your colleague exchange files. Use ONE of these two:
   [string]$SharePointSite,                       # e.g. https://yourfirm.sharepoint.com/sites/Firm : reads/writes the document library directly via Graph
@@ -71,7 +71,7 @@ trap {
       foreach ($k in $given.Keys) { if ($k -eq 'Attempt') { continue }; $v = $given[$k]; if ($v -is [switch]) { if ($v) { $again += "-$k" } } elseif ("$v" -ne '') { $again += "-$k"; $again += "$v" } }
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @again -Attempt ($Attempt + 1); exit $LASTEXITCODE
     }
-    try { Import-Module (Join-Path $PSScriptRoot 'src\Notify.psm1'); $h = Get-Health $store; $nt = Get-Notice $h (Get-Issues $h 'Your colleague' '' $null) @(); if ($nt) { Write-Host "NOTICE: $($nt.title)"; Show-SyncNotice $DataDir $nt.title $nt.text $nt.key $nt.hours } } catch {}
+    try { Import-Module (Join-Path $PSScriptRoot 'src\Notify.psm1'); $h = Get-Health $store; $nt = Get-Notice $h (Get-Issues $h $(if (@($Peer).Count -gt 1) { 'Your group' } else { 'Your colleague' }) '' $null) @(); if ($nt) { Write-Host "NOTICE: $($nt.title)"; Show-SyncNotice $DataDir $nt.title $nt.text $nt.key $nt.hours } } catch {}
   }
   exit $code
 }
@@ -82,19 +82,20 @@ if (-not $Config) { $Config = Join-Path $PSScriptRoot 'config.json'; $old = Join
 # Optional config.json: any setting not given on the command line is read from it. The command line always wins.
 if (Test-Path -LiteralPath $Config) {
   $cfg = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
-  $map = @{ me = 'Me'; peer = 'Peer'; sharePointSite = 'SharePointSite'; library = 'Library'; folder = 'Folder'; exchangeDir = 'ExchangeDir'
+  $map = @{ me = 'Me'; peer = 'Peer'; peers = 'Peer'; sharePointSite = 'SharePointSite'; library = 'Library'; folder = 'Folder'; exchangeDir = 'ExchangeDir'
             dataDir = 'DataDir'; tenant = 'Tenant'; clientId = 'ClientId'; maxWrites = 'MaxWrites'; maxDeletes = 'MaxDeletes'; retentionDays = 'RetentionDays'; sitesSelected = 'SitesSelected' }
   foreach ($prop in $cfg.PSObject.Properties) {
     if ($prop.Name -like '_*') { continue }
     if (-not $map.ContainsKey($prop.Name)) { throw "config.json: unknown setting '$($prop.Name)'. Allowed: $($map.Keys -join ', ')" }
     $pn = $map[$prop.Name]
-    if ($PSBoundParameters.ContainsKey($pn)) { continue }
+    if ($PSBoundParameters.ContainsKey($pn)) { continue }; if ($pn -eq 'Peer') { $Peer = @(@($Peer) + @($prop.Value) | Where-Object { $_ }); continue }
     if ($pn -eq 'SitesSelected') { $SitesSelected = [bool]$prop.Value } elseif ($pn -in 'MaxWrites', 'MaxDeletes', 'RetentionDays') { Set-Variable -Name $pn -Value ([int]$prop.Value) } else { Set-Variable -Name $pn -Value ([string]$prop.Value) }
   }
 }
 if (-not $DataDir) { $DataDir = Join-Path $PSScriptRoot 'data'; $oldData = Join-Path $PSScriptRoot '..\data'; if (-not (Test-Path $DataDir) -and (Test-Path $oldData)) { $DataDir = $oldData } }; $DataDir = [IO.Path]::GetFullPath($DataDir)   # data folder from before the app\ folder existed
-if ($Me -and $Me -eq $Peer) { throw 'Your address and your colleague''s address are the same. Check config.json.' }
-if (-not $Me -or -not $Peer) { throw 'Say who you are and who your colleague is: -Me and -Peer, or "me" and "peer" in config.json.' }
+Import-Module (Join-Path $PSScriptRoot 'src\Store.psm1') -Force; $Peer = @(Get-Peers @{ peers = $Peer }); $many = $Peer.Count -gt 1; $Others = if ($many) { 'Your group' } else { 'Your colleague' }
+if ($Me -and $Peer -contains $Me) { throw 'Your address and your colleague''s address are the same. Check config.json.' }
+if (-not $Me -or -not $Peer.Count) { throw 'Say who you are and who your colleague is: -Me and -Peer, or "me" and "peer" ("peers" for several) in config.json.' }
 foreach ($m in 'ContactMerge', 'Store', 'DeviceAuth', 'GraphClient', 'SharePointStore', 'SyncEngine', 'PeerEngine', 'Notify', 'Health') { Import-Module (Join-Path $PSScriptRoot "src\$m.psm1") -Force }
 
 $store = New-FileStore $DataDir
@@ -137,7 +138,7 @@ $exchange = if ($SharePointSite) { New-SharePointStore -SiteUrl $SharePointSite 
 if ($Reconcile) {
   $rep = Get-PeerReconciliation -Client $client -Exchange $exchange -Peer $Peer -Store $store
   $rep | ConvertTo-Json -Depth 6
-  if ($rep.pass) { Write-Host 'RECONCILIATION PASSED' -ForegroundColor Green } else { Write-Host 'RECONCILIATION: differences found (see above). If your colleague has not run the sync since your last change, that is normal.' -ForegroundColor Yellow }
+  if ($rep.pass) { Write-Host 'RECONCILIATION PASSED' -ForegroundColor Green } else { Write-Host 'RECONCILIATION: differences found (see above). If the others have not run the sync since your last change, that is normal.' -ForegroundColor Yellow }
   return
 }
 
@@ -164,13 +165,15 @@ switch ($result.Status) {
   'needs-approval'          { Write-Host 'Too many changes for an automatic sync. Nothing was changed. Open Contact Sync and look at the list.' -ForegroundColor Yellow }
   'cancelled'               { Write-Host 'Cancelled. Nothing was changed.' -ForegroundColor Yellow }
   'plan-changed'            { Write-Host 'Something changed since you looked at the list, so nothing was done. Look at the new list first.' -ForegroundColor Yellow }
+  { $result.Partial }       { Write-Host "Only partly done: the file of $($result.Bad -join ', ') could not be used (see the log). Everybody else was synced." -ForegroundColor Yellow; break }
   'peer-snapshot-invalid'   { Write-Host "Your colleague's file looked incomplete or damaged. Nothing was imported or deleted. Try again in a few minutes." -ForegroundColor Yellow }
   'peer-snapshot-newer'     { Write-Host "Your colleague has a newer version of this tool. Update this PC too; until then nothing is imported." -ForegroundColor Yellow }
+  'peer-snapshot-outdated'  { Write-Host "Your colleague still has an older version of this tool. Update that PC too; until then nothing is imported." -ForegroundColor Yellow }
   'peer-snapshot-old'       { Write-Host "Your colleague's file is older than the one you last received, so it was not used. Ask them to sync once; that repairs it." -ForegroundColor Yellow }
   'errors'                  { Write-Host "Some contacts failed; see the newest file in $DataDir\audit\." -ForegroundColor Red }
 }
 if ($result.Mode -eq 'dry-run') { Write-Host "DRY RUN: nothing was changed or published. Report: $DataDir\reports\dry-run-latest.json" -ForegroundColor Green }
-if ($result.Published) { Write-Host 'Published your shared contacts for your colleague.' -ForegroundColor Green }
+if ($result.Published) { Write-Host "Published your shared contacts for $(if ($many) { 'your group' } else { 'your colleague' })." -ForegroundColor Green }
 
 # ---- plain-English summary
 Write-Host ''
@@ -178,13 +181,14 @@ Write-Host '  ------------------------------------------------------------' -For
 if ($result.Mode -eq 'dry-run' -and $result.Status -notin 'disabled', 'locked') { Write-Host '   TEST RUN FINISHED. Nothing in Outlook or SharePoint was changed.' -ForegroundColor Green }
 elseif ($result.Status -eq 'ok') { Write-Host "   SYNC FINISHED. $($result.Writes) change(s) made to your contacts." -ForegroundColor Green }
 elseif ($result.Status -eq 'errors') { Write-Host "   FINISHED WITH PROBLEMS. $($result.Writes) change(s) made; some contacts could not be updated (see FAILED above). They are tried again next time." -ForegroundColor Yellow }
-elseif ($result.Status -in 'peer-snapshot-invalid', 'peer-snapshot-newer', 'peer-snapshot-old') { Write-Host '   ONLY HALF DONE: your contacts were sent, but nothing was received.' -ForegroundColor Yellow }
+elseif ($result.Partial) { Write-Host "   PARTLY DONE. $($result.Writes) change(s) made; nothing was received from $($result.Bad -join ', ')." -ForegroundColor Yellow }
+elseif ($result.Status -like 'peer-snapshot-*') { Write-Host '   ONLY HALF DONE: your contacts were sent, but nothing was received.' -ForegroundColor Yellow }
 else { Write-Host '   NOT SYNCED. Nothing was changed.' -ForegroundColor Yellow }
 $todo = @()
-if ($result.Conflicts) { $todo += "$($result.Conflicts) field(s) edited on both sides" }
+if ($result.Conflicts) { $todo += "$($result.Conflicts) field(s) edited by more than one person" }
 if ($result.Review)    { $todo += "$($result.Review) possible duplicate(s)" }
 if ($result.Missing)   { $todo += "$($result.Missing) contact(s) missing from your Outlook" }
-if ($result.Held)      { $todo += "$($result.Held) delete(s) by your colleague waiting for your decision" }
+if ($result.Held)      { $todo += "$($result.Held) delete(s) by $(if ($many) { 'your group' } else { 'your colleague' }) waiting for your decision" }
 if ($todo.Count) { Write-Host "   NEEDS YOU: $($todo -join ', '). Open Contact Sync to decide." -ForegroundColor Yellow }
 Write-Host "   Full readable log of this run: $DataDir\logs\latest.txt"
 Write-Host '  ------------------------------------------------------------' -ForegroundColor Cyan
@@ -193,7 +197,7 @@ Write-Activity $store @{ kind = $kind; status = $result.Status; run = $result.Ru
 if ($result.Mode -eq 'live' -and $result.Status -eq 'ok') { [IO.File]::Delete((Join-Path $DataDir 'unsent.txt')) }      # the window's reminder that a save still has to be sent
 if ($Auto -and -not $Quiet) {
   if ($result.Status -eq 'needs-approval') { $todo = @('more changes than usual are waiting') + $todo }
-  $h = Get-Health $store; $nt = Get-Notice $h (Get-Issues $h 'Your colleague' $result.PeerLast $null) $todo
+  $h = Get-Health $store; $nt = Get-Notice $h (Get-Issues $h $Others $result.PeerLast $null -Silent $(if ($many) { $result.PeerLastWho }) -Bad $(if ($many) { $result.Bad -join ', ' })) $todo
   if (-not $h.fails -and -not $h.failed -and -not $todo.Count) { Clear-SyncNotice $DataDir }
   if ($nt) { Write-Host "NOTICE: $($nt.title)"; Show-SyncNotice $DataDir $nt.title $nt.text $nt.key $nt.hours }
 }

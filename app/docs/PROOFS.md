@@ -26,7 +26,10 @@ Domain: base, A, B each absent or one of 12 contacts (4 values x 3 tag states), 
 
 A non-vacuity check fails the run if a rule was evaluated on too few inputs, so a broken precondition cannot make everything pass trivially. Deliberately breaking the code (delete always wins, conflicts overwrite, no whitespace normalisation) makes these tests fail.
 
+## Groups of three to five
+The proof above covers two copies of one contact. Groups are **tested, not proven**: `Group.Tests.ps1` checks fixed scenarios (old copies going round, three-way conflicts, separate decisions about deletes, people joining and leaving, one bad file, the update from the version for two) and random histories of three to five people with edits, deletes, accidents and runs that are cut off. After each history everybody must have the same shared contacts, once, and nothing more may be written. Breaking the version comparison or the rule for newcomers on purpose makes these tests fail. `GroupWindow.Tests.ps1` runs the window with three colleagues.
+
 ## What is NOT proven
-* **Only the pure decision**, not the engine around it (snapshots, stale bases, ordering of runs, the Graph and SharePoint I/O, the PowerShell runtime). That layer is covered by random testing (`Properties.Tests.ps1`, rules R1-R10) and scenarios (`Peer.Tests.ps1`), which can find counterexamples but cannot prove absence.
+* **Only the pure decision**, not the engine around it (snapshots, stale bases, ordering of runs, the Graph and SharePoint I/O, the PowerShell runtime). That layer is covered by random testing (`Properties.Tests.ps1`, rules R1-R10) and scenarios (`Peer.Tests.ps1`, `Group.Tests.ps1`), which can find counterexamples but cannot prove absence.
 * **Not machine-checked in a theorem prover.** The argument is exhaustive checking of the real code plus the small-model argument above; the small-model argument is reasoning, not a mechanised proof.
 * **Not the real mailboxes.** Outlook or Exchange can change values on its own; the engine ignores known cases (`AutoFields`, junk set items), and unknown ones need a real log to find.

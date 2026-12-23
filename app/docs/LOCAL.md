@@ -1,5 +1,7 @@
 # How to run it (no Azure, no server, no one touches anyone else's mailbox)
 
+This page describes two people. For a group of up to five, see [Groups](#groups).
+
 Each of you runs one command on your own PC when you want contacts synced. A run does two things, **both to your own mailbox only**:
 
 1. **Publishes** your `Shared` contacts to a file in a shared folder: `snapshot-<you>.json`. You are the only person who ever writes that file.
@@ -13,6 +15,12 @@ Your colleague's mailbox is never reached by your run, and the tool has no permi
 ```
 
 Because it takes one run from each of you to carry a change across and back, **a change made by you reaches your colleague after *their* next run**, and anything they change in response reaches you on *your* next run.
+
+## Groups
+
+Two to five people can take part. Everybody publishes one file and imports the files of all the others. List them with `-Peer ann@firm.com,bob@firm.com`, or with `"peers": ["ann@firm.com", "bob@firm.com"]` in `config.json`. Where this page says "the two of you", read "all participants": only they should be able to open the SharePoint site.
+
+If one file is missing, damaged or from another version, the run still imports the others and says whose file it was.
 
 ## What you need
 
