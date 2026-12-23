@@ -105,7 +105,4 @@ function Get-DelegatedAccessToken {
   $script:Auth.Access
 }
 
-# The live test (tools\Test-Live.ps1) is signed in as two people at once: take the current sign-in out, and put it back later.
-function Get-DelegatedSession { $script:Auth }
-function Use-DelegatedSession($Session) { $script:Auth = $Session }
-Export-ModuleMember -Function Connect-Delegated, Get-DelegatedAccessToken, Disconnect-Delegated, Get-DelegatedSession, Use-DelegatedSession
+Export-ModuleMember -Function Connect-Delegated, Get-DelegatedAccessToken, Disconnect-Delegated

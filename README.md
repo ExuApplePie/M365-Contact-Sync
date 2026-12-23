@@ -139,12 +139,19 @@ The sync engine, the window and the tools are complete and tested against simula
 
 ### Live test
 
-Run it on one PC with `me` and your colleagues in `config.json`:
+It runs on two PCs at once, each with its own mailbox and the sign-in Contact Sync already saved. Nobody signs in as anybody else.
 
-1. Switch **Sync automatically** off for both people on every PC, and do not sync until the test has finished.
-2. Double-click `app\Test-Live.cmd` and sign in as each of the two people when asked (needed only the first time).
+1. On both PCs, switch **Sync automatically** off, and do not sync until the test has finished.
+2. On one PC, double-click `app\Test-Live.cmd`.
+3. On the other PC, run this from the `app` folder:
 
-It tests sharing, merging, conflicts, deletes, disappeared contacts, unsharing and duplicates with contacts named `ZZ-Auto ...`. The sync engine sees no other contact, and the files are exchanged in a separate folder, `ContactSync-LiveTest`. The test contacts are removed at the end (they stay in Deleted Items). The result is saved under `app\data\livetest`. To test another pair, run `app\Test-Live.cmd -A first@yourfirm.com -B second@yourfirm.com`.
+   ```powershell
+   .\Test-Live.cmd -Helper
+   ```
+
+Start them in either order, within 15 minutes of each other. The first PC runs the scenarios and shows the results. The other does what it is asked, in its own mailbox.
+
+It tests sharing, merging, conflicts, deletes, disappeared contacts, unsharing and duplicates with contacts named `ZZ-Auto ...`. No other contact is seen or changed. The two PCs talk through the SharePoint folder `ContactSync-LiveTest`, which you can delete afterwards. The test contacts are removed at the end (they stay in Deleted Items). The result is saved in `app\data\livetest`. In a group, the other person is the first colleague in your settings; choose another with `-With name@yourfirm.com` on both PCs.
 
 [What is proven](app/docs/PROOFS.md) describes what the tests do and do not cover.
 
