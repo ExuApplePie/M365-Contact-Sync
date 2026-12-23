@@ -131,11 +131,20 @@ The tests need no extra software and no Microsoft 365 account. Run any file in `
 powershell -ExecutionPolicy Bypass -File .\app\tests\Run-Tests.ps1
 ```
 
-A run passes when it ends with `0 failed`. CI runs all of them on Windows PowerShell 5.1.
+A run passes when it ends with `0 failed`. CI runs all of them on Windows PowerShell 5.1: shorter random histories on every push, the long ones every night.
 
 ## Project status
 
-The sync engine, the window and the tools are complete and tested against simulated mailboxes and a simulated SharePoint. There is no automated test against a real Microsoft 365 tenant yet, so follow the trial steps in the setup guide before relying on it. `app\Test-Scenarios.cmd` guides you through a manual end-to-end test.
+The sync engine, the window and the tools are complete and tested against simulated mailboxes and a simulated SharePoint. The automated tests above use no real account. `app\Test-Live.cmd` runs an end-to-end test against two real mailboxes, and `app\Test-Scenarios.cmd` guides you through the same by hand. The live test has not yet been run against a real tenant.
+
+### Live test
+
+Run it on one PC with `me` and your colleagues in `config.json`:
+
+1. Switch **Sync automatically** off for both people on every PC, and do not sync until the test has finished.
+2. Double-click `app\Test-Live.cmd` and sign in as each of the two people when asked (needed only the first time).
+
+It tests sharing, merging, conflicts, deletes, disappeared contacts, unsharing and duplicates with contacts named `ZZ-Auto ...`. The sync engine sees no other contact, and the files are exchanged in a separate folder, `ContactSync-LiveTest`. The test contacts are removed at the end (they stay in Deleted Items). The result is saved under `app\data\livetest`. To test another pair, run `app\Test-Live.cmd -A first@yourfirm.com -B second@yourfirm.com`.
 
 [What is proven](app/docs/PROOFS.md) describes what the tests do and do not cover.
 

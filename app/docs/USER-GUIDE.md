@@ -57,7 +57,7 @@ Everybody should list all the others. If somebody is missing from a list, their 
 
 ## Is everything working?
 
-The **Activity** page says so at the top, shows when the last sync worked, when your colleague last synced and when the next automatic sync runs, and lists what happened. **Open the full log** has every detail of the last run. **Report for support** puts a text file on your desktop that you can send to someone who helps you. It contains no names, email addresses or other contact details.
+The **Activity** page says so at the top, shows when the last sync worked, when your colleague last synced and when the next automatic sync runs, and lists what happened. It shows which contacts were added, updated, linked, deleted or no longer shared, for the last 90 days, followed by the sync runs. **Open the full log** has every detail of the last run.
 
 If something fails:
 

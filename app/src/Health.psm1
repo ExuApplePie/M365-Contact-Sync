@@ -37,7 +37,7 @@ function Format-Failure([string]$Kind) {
     'busy'     { 'Microsoft 365 or another sync was busy. It tries again by itself.' }
     'access'   { 'Microsoft 365 refused access. Ask your administrator whether your access to the shared site has changed.' }
     'settings' { 'Something in the settings is not right. Open Settings in Contact Sync and check the addresses.' }
-    default    { 'Something unexpected went wrong. If it keeps happening, press Report for support on the Activity page.' }
+    default    { 'Something unexpected went wrong. If it keeps happening, press Open the full log on the Activity page.' }
   }
 }
 
@@ -116,28 +116,20 @@ function Format-Activity($E, [string]$Peer) {
   @{ level = $(if ($bad) { 'warn' } else { 'good' }); title = $who; text = $(if ($p.Count) { $t = $p -join ', '; $t.Substring(0, 1).ToUpper() + $t.Substring(1) + '.' } else { 'Nothing had changed.' }) }
 }
 
-# The same program on all PCs? Compare this short code.
-function Get-ProgramCode([string]$AppDir) {
-  $sha = [Security.Cryptography.SHA256]::Create(); $t = @(foreach ($d in '', 'src', 'tools', 'ui') { $p = Join-Path $AppDir $d; if ([IO.Directory]::Exists($p)) { foreach ($f in @([IO.Directory]::GetFiles($p) | Where-Object { $_ -match '\.(ps1|psm1|xaml)$' } | Sort-Object { [IO.Path]::GetFileName($_) })) { "$([IO.Path]::GetFileName($f))=" + [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.File]::ReadAllText($f).Replace("`r`n", "`n")))) } } }) -join "`n"
-  ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($t))) -replace '-', '').Substring(0, 8).ToLower()
+# Which contacts were added, updated, linked, deleted...: one line each in logs\changes.jsonl, for the Activity page. It holds names, so it stays in the data folder.
+function Add-ChangeLog($Store, $Changes, [string]$Run) {
+  try {
+    $at = (Get-Date).ToUniversalTime().ToString('o')
+    foreach ($c in @($Changes | Where-Object { $_ })) {
+      Add-CappedLine (Join-Path $Store.Root 'logs\changes.jsonl') (([ordered]@{ at = $at; run = $Run; dir = $c['dir']; kind = $c['kind']; name = $c['name']; details = @(@($c['details']) | Where-Object { $_ } | Select-Object -First 8) }) | ConvertTo-Json -Compress -Depth 4) 2097152
+    }
+  } catch { Write-Warning "Could not write the history: $($_.Exception.Message)" }
 }
-function Hide-Private([string]$T) { ($T -replace '[^\s"''<>/\\:;,()=]+@[^\s"''<>/\\:;,()]+', '<address>') -replace 'https://[^\s"'']+', '<web address>' -replace '(?i)\b[A-Z]:\\[^\r\n"''(]*', '<folder> ' -replace '\b[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b', '<id>' }
-# Everything someone needs to help, and nothing about contacts: no names, addresses, notes, web addresses or sign-in data.
-function New-SupportReport($Store, $Cfg, [string]$AppDir, $Issues, $Task) {
-  $L = New-Object Collections.ArrayList; $add = { param($x) [void]$L.Add([string]$x) }; $h = Get-Health $Store; $iso = { param($d) if ($d) { $d.ToString('yyyy-MM-dd HH:mm') + ' UTC' } else { 'never' } }
-  & $add 'CONTACT SYNC: REPORT FOR SUPPORT'; & $add 'Contains no contact details, email addresses or passwords.'; & $add ''
-  & $add "Made:            $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC"; & $add "Program code:    $(Get-ProgramCode $AppDir)   (should be the same on every PC)"
-  & $add "Windows:         $([Environment]::OSVersion.Version)   PowerShell $($PSVersionTable.PSVersion)"
-  & $add "Exchange by:     $(if ($Cfg['sharePointSite']) { 'SharePoint' } else { 'a folder' }), colleagues: $(@(Get-Peers $Cfg).Count), own app registration: $([bool]$Cfg['clientId']), narrow access: $([bool]$Cfg['sitesSelected'])"
-  $c = try { Get-StoreJson $Store 'control.json' } catch { $null }; & $add "Real syncs:      $(if ($c) { "allowed: $($c['dryRun'] -eq $false), switched on: $($c['enabled'] -ne $false)" } else { 'control file missing or damaged' })"
-  & $add "Automatic sync:  $(if ($Task) { "on, state $($Task.state), last run $($Task.last), result $($Task.result), next run $($Task.next)" } else { 'off' })"
-  & $add "Last success:    $(& $iso $h.lastOk)   failures since then: $($h.fails) $($h.failKind)"
-  $s = try { Get-StoreJson $Store 'state.json' } catch { $null }; if ($s) { & $add "Linked contacts: $(@($s['pairs'].Keys).Count)   shared file version: mine $($s['published']['generation']), the others' $(if ($s['peerGenerations']) { @($s['peerGenerations'].Values) -join ', ' })" } else { & $add 'Memory (state):  missing or damaged' }
-  & $add ''; & $add 'PROBLEMS NOW'; $any = @($Issues | Where-Object { $_ }); if ($any.Count) { foreach ($i in $any) { & $add "  $($i.id)" } } else { & $add '  none' }
-  & $add ''; & $add 'LAST RUNS (newest first, UTC)'
-  foreach ($e in @(Read-Activity $Store 80)) { & $add ('  ' + ([datetime]$e['at']).ToUniversalTime().ToString('MM-dd HH:mm:ss') + "  $(([string]$e['kind']).PadRight(9))$($e['status'])" + $(foreach ($k in 'run', 'ms', 'in', 'out', 'todo', 'failed', 'failKind', 'attempt', 'repaired') { if ($e.ContainsKey($k)) { "  $k=$($e[$k])" } }) + $(if ($e['error'] -and $e['kind'] -notin 'contacts', 'restore') { "  $(Hide-Private $e['error'])" })) }
-  & $add ''; & $add 'FILES'; foreach ($f in @([IO.DirectoryInfo]::new($Store.Root).GetFiles() | Sort-Object Name)) { & $add "  $($f.Name.PadRight(28)) $($f.Length) bytes, $($f.LastWriteTimeUtc.ToString('yyyy-MM-dd HH:mm'))" }
-  ($L -join "`r`n") + "`r`n"
+function Read-ChangeLog($Store, [int]$Last = 100, [int]$KeepDays = 90) {      # newest first
+  $p = Join-Path $Store.Root 'logs\changes.jsonl'; if (-not [IO.File]::Exists($p)) { return }
+  $l = $null; for ($n = 0; $n -lt 20 -and $null -eq $l; $n++) { try { $l = [IO.File]::ReadAllLines($p) } catch { Start-Sleep -Milliseconds 25 } }; if (-not $l) { return }
+  $limit = (Get-Date).ToUniversalTime().AddDays(-$KeepDays); $count = 0
+  for ($i = $l.Count - 1; $i -ge 0 -and $count -lt $Last; $i--) { try { $e = ConvertTo-Hashtable ($l[$i] | ConvertFrom-Json); if ($e -and $e['name'] -and ([datetime]$e['at']).ToUniversalTime() -ge $limit) { $count++; $e } } catch {} }
 }
 
 # A small file that cannot be read any more (power cut, full disk) is put aside, so one bad file does not stop every sync from now on. Call it only when nobody
@@ -150,4 +142,4 @@ function Repair-JsonFile($Store, [string]$Name) {
   }
   $to = "$p.damaged-$((Get-Date).ToString('yyyyMMdd-HHmmss'))"; if ([IO.File]::Exists($to)) { [IO.File]::Delete($to) }; [IO.File]::Move($p, $to); $true
 }
-Export-ModuleMember -Function Add-CappedLine, Get-FailureKind, Format-Failure, Write-Activity, Read-Activity, Get-Health, Get-Issues, Get-Notice, Format-Activity, Get-ProgramCode, New-SupportReport, Repair-JsonFile
+Export-ModuleMember -Function Add-CappedLine, Get-FailureKind, Format-Failure, Write-Activity, Read-Activity, Get-Health, Get-Issues, Get-Notice, Format-Activity, Add-ChangeLog, Read-ChangeLog, Repair-JsonFile
