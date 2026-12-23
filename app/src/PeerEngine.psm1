@@ -249,7 +249,12 @@ function Select-OwnItems($Views, $Pairs) {
   @{ Mine = $mine; Copies = $copies }
 }
 
-function Get-PersonCard($C) { @{ name = (Get-ContactName $C); company = [string]$C['companyName']; emails = @(@($C['emailAddresses']) | Where-Object { $_ }); phones = @(@($C['mobilePhone']) + @($C['businessPhones']) + @($C['homePhones']) | Where-Object { $_ }) } }
+# The fields a person compares when asked whether two contacts are one, as readable text. Empty ones are left out.
+function Get-CardFields($C) {
+  $f = @{}; foreach ($k in 'displayName', 'companyName', 'jobTitle', 'department', 'emailAddresses', 'mobilePhone', 'businessPhones', 'homePhones', 'businessAddress', 'businessHomePage', 'personalNotes') { if ($C.ContainsKey($k)) { $v = Format-FieldValue $k $C[$k]; if ($v -ne '(empty)') { $f[$k] = $v } } }
+  $f
+}
+function Get-PersonCard($C) { @{ fields = (Get-CardFields $C); name = (Get-ContactName $C); company = [string]$C['companyName']; emails = @(@($C['emailAddresses']) | Where-Object { $_ }); phones = @(@($C['mobilePhone']) + @($C['businessPhones']) + @($C['homePhones']) | Where-Object { $_ }) } }
 
 # What the person chose in the window (or the console) for things only a person can decide. Kept in decisions.json until carried out.
 #   conflict:<sid>:<field> = mine | theirs        dup:<sid> = same:<my contact id> | different
@@ -769,6 +774,7 @@ function Invoke-PeerSync {
                 changes = $preview; attention = $attention; sentDeletes = @($sentDeletes); run = $RunId; deletesOnly = [bool]$DeletesOnly; waiting = $summary.Waiting; sendOnly = [bool]$SendOnly; peerLastSync = $(if ($group.Count) { $summary.PeerLast } else { '' }); peerLastWho = $summary.PeerLastWho; peerCount = $(if ($group.Count) { $all.Count } else { 0 }); own = $script:PLogOwn }
       $summary.Failed = @($act.failed).Count
       try { Set-StoreJson $Store 'reports/preview.json' $act } catch { Write-Warning "Could not write the preview: $($_.Exception.Message)" }
+      if ($act.applied) { $lost = (@($act.failed) -join "`n"); Add-ChangeLog $Store @($preview | Where-Object { -not $lost.Contains("`"$($_.name)`"") }) $RunId }      # for the Activity page
       $shown = @(@($chg) + @($sent) | Where-Object { $_ })
       $todo = $summary.Conflicts + $summary.Review + $summary.Missing + $summary.Held
       Write-Host ''

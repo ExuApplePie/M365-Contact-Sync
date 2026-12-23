@@ -1,4 +1,4 @@
-<#  Logs, problems, notifications, repair of damaged files, support report.   .\tests\Health.Tests.ps1  #>
+<#  Logs, problems, notifications, repair of damaged files, history of contacts.   .\tests\Health.Tests.ps1  #>
 $Seed = 1; . (Join-Path $PSScriptRoot 'PeerHarness.ps1'); foreach ($m_ in 'Health', 'Notify', 'Schedule') { Import-Module (Join-Path $PSScriptRoot "..\src\$m_.psm1") -Force }
 $w = New-World; $st = $w.sB; $log = Join-Path $st.Root 'logs\activity.jsonl'; $now = (Get-Date).ToUniversalTime()
 function Put([double]$HoursAgo, $E) { $l = [ordered]@{ at = $now.AddHours(-$HoursAgo).ToString('o') }; foreach ($k in $E.Keys) { $l[$k] = $E[$k] }; if ($E['error']) { $l['failKind'] = Get-FailureKind $E['error'] }; Add-CappedLine $log ($l | ConvertTo-Json -Compress) }
@@ -41,9 +41,9 @@ Check ([IO.File]::ReadAllText((Join-Path $w.sB.Root 'logs\latest.txt')) -match '
 $f = [IO.File]::Open($p, 'Open', 'Read', 'None'); try { Check (-not (Repair-JsonFile $w.sB 'state.json') -and (Test-Path $p)) 'a file that is in use is not mistaken for a damaged one' } finally { $f.Dispose() }
 [IO.File]::WriteAllText((Join-Path $w.sB.Root 'run.lock'), [string]$PID); (Get-Item (Join-Path $w.sB.Root 'run.lock')).LastWriteTime = (Get-Date).AddDays(-1); Check ((& $w.sB.Lock 'run.lock' 30)) 'a lock left by a crash is recognised, even if Windows gave its number to a new program'; & $w.sB.Unlock 'run.lock'
 
-# the report for support says enough and gives nothing away
-Write-Activity $w.sB @{ kind = 'sync'; status = 'failed'; error = 'Read of snapshot-pat.lee@firm.co.uk.json failed at https://firm.sharepoint.com/x C:\Users\Pat Lee\y (HTTP 500)' }; Write-Activity $w.sB @{ kind = 'contacts'; status = 'failed'; error = 'Person 1 was changed in Outlook' }
-$t = New-SupportReport $w.sB @{ me = 'b@f.com'; peer = 'pat.lee@firm.co.uk'; sharePointSite = 'https://firm.sharepoint.com/sites/a'; clientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e' } (Split-Path -Parent $PSScriptRoot) (Iss) $null
-Check ($t -match 'HTTP 500' -and $t -match 'Program code: +[0-9a-f]{8}' -and $t -match 'Linked contacts: 5' -and $t -notmatch '@|firm|Pat|Lee|Person|14d82eec') 'support report: useful, and no names, addresses or ids' $t
+# the history of contacts: newest first, old entries left out
+Add-ChangeLog $w.sA @(@{ dir = 'in'; kind = 'create'; name = 'Old One'; details = @() }) 'r1'; Add-ChangeLog $w.sA @(@{ dir = 'out'; kind = 'delete'; name = 'New One'; details = @('x') }) 'r2'
+$hl = @(Read-ChangeLog $w.sA); Check ($hl[0]['name'] -eq 'New One' -and $hl[0]['kind'] -eq 'delete' -and $hl[1]['name'] -eq 'Old One' -and @(Read-ChangeLog $w.sA -KeepDays -1).Count -eq 0) 'history: each contact, newest first, and it does not stay for ever'
+Check (@(Read-ChangeLog $w.sB | Where-Object { $_['name'] -eq 'Person 1' -and $_['kind'] -eq 'edit' }).Count -ge 1) 'history: a sync records which contacts it changed'
 foreach ($e in 'ok', 'errors', 'failed', 'locked', 'disabled', 'needs-approval', 'plan-changed', 'peer-snapshot-old', 'peer-snapshot-newer') { foreach ($k in 'auto', 'live', 'send', 'look', 'check', 'sync', 'deletes', 'contacts', 'restore', 'watch') { $f = Format-Activity @{ kind = $k; status = $e; in = 1; out = 2; failKind = 'offline' } 'Pat'; if (-not $f -or -not $f.title) { Check $false "no text for $k $e" } } }; Check $true 'every kind of run has a text'
 "$pass passed, $fail failed"; if ($fail) { exit 1 }

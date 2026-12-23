@@ -1,11 +1,19 @@
+# Every push and pull request: short runs, split over parallel jobs so the whole thing is done within 5 minutes.
+# Every night (and on request): the same jobs with the long random histories.
 name: ci
 on:
   push: { branches: [main] }
   pull_request:
+  schedule: [{ cron: '17 3 * * *' }]
+  workflow_dispatch:
+concurrency: { group: 'ci-${{ github.ref }}-${{ github.event_name }}', cancel-in-progress: true }      # a newer push replaces the run of the older one
 permissions: { contents: read }
+env:
+  LONG: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 jobs:
   secret-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -13,28 +21,40 @@ jobs:
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
   test:
     runs-on: windows-latest        # Windows PowerShell 5.1 is what the users run
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: logic,  tests: 'Run-Tests SharePoint.Tests Exhaustive.Tests Scenarios.Tests Restore.Tests Contacts.Tests Cache.Tests Send.Tests Deletes.Tests Health.Tests' }
+          - { name: window, tests: 'Live.Tests Entry.Tests Window.Tests GroupWindow.Tests Loading.Tests' }
+          - { name: peer,   tests: 'Peer.Tests LiveScenarios.Tests' }
     steps:
       - uses: actions/checkout@v4
       - name: Tests (PowerShell 5.1)
         shell: powershell
         run: |      # PowerShell carries on after a script that failed, so check each one
           $bad = @()
-          foreach ($t in 'Run-Tests', 'Peer.Tests', 'SharePoint.Tests', 'Exhaustive.Tests', 'Scenarios.Tests', 'Restore.Tests', 'Contacts.Tests', 'Cache.Tests', 'Send.Tests', 'Deletes.Tests', 'Health.Tests', 'Live.Tests', 'Entry.Tests', 'Window.Tests', 'GroupWindow.Tests') {
-            Write-Host "== $t"; $global:LASTEXITCODE = 0; & ".\app\tests\$t.ps1"; if ($LASTEXITCODE) { $bad += $t }
+          foreach ($t in '${{ matrix.tests }}' -split ' ') {
+            $more = @{}; if ($t -eq 'Peer.Tests' -and $env:LONG -ne 'true') { $more.Iterations = 50 }
+            Write-Host "== $t"; $global:LASTEXITCODE = 0; $w = [Diagnostics.Stopwatch]::StartNew(); & ".\app\tests\$t.ps1" @more; if ($LASTEXITCODE) { $bad += $t }
+            Write-Host "== $t took $([int]$w.Elapsed.TotalSeconds) s"
           }
           if ($bad) { Write-Host "FAILED: $($bad -join ', ')"; exit 1 }
-  properties:
+  random:
     runs-on: windows-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: { seed: [1, 2, 3, 4, 5, 6] }      # six independent random histories in parallel; a failure prints the seed and the exact history
+      matrix:      # independent random histories in parallel; a failure prints the seed and the exact history
+        suite: [Properties, Regression, Group]
+        seed: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
-      - name: Property tests (PowerShell 5.1), seed ${{ matrix.seed }}
+      - name: ${{ matrix.suite }} (PowerShell 5.1), seed ${{ matrix.seed }}
         shell: powershell
         run: |
-          .\app\tests\Properties.Tests.ps1 -Iterations 60 -Seed ${{ matrix.seed }}
+          $long = @{ Properties = 60; Regression = 25; Group = 25 }; $short = @{ Properties = 10; Regression = 12; Group = 12 }
+          $n = if ($env:LONG -eq 'true') { $long['${{ matrix.suite }}'] } else { $short['${{ matrix.suite }}'] }
+          .\app\tests\${{ matrix.suite }}.Tests.ps1 -Iterations $n -Seed ${{ matrix.seed }}
           if ($LASTEXITCODE) { exit 1 }
-          .\app\tests\Regression.Tests.ps1 -Iterations 25 -Seed ${{ matrix.seed }}
-          if ($LASTEXITCODE) { exit 1 }
-          .\app\tests\Group.Tests.ps1 -Iterations 25 -Seed ${{ matrix.seed }}
