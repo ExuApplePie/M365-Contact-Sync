@@ -15,7 +15,7 @@
 
   You sign in as the admin; the grant itself needs the admin's consent to "Sites.FullControl.All" for this one-off call only.
   With Sites.Selected a signed-in user can touch the site ONLY if both the app was granted it AND the user can open it.
-  UNVERIFIED against a real tenant.
+  Access granted as in the setup guide passed the live test; -Revoke has not been tried on a real tenant.
 #>
 [CmdletBinding()]
 param(

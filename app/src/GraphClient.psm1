@@ -1,6 +1,6 @@
 # Thin Microsoft Graph client for the two mailboxes' DEFAULT Contacts folders. Raw REST, no modules.
 # Returns a hashtable of scriptblocks (ListAll, Delta, Get, Create, Patch, Delete, SendMail) so the engine can be tested against a fake.
-# UNVERIFIED against a live tenant until the ZZ-Test end-to-end run (see SPEC.md).
+# Run against a live tenant by tools\Test-Live.ps1 (see SPEC.md).
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Cache.psm1')
 # Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
@@ -191,7 +191,7 @@ function New-GraphClient {
       $h = @{}; if ($etag) { $h['If-Match'] = $etag }
       ConvertFrom-GraphContact (Invoke-GraphRest PATCH "$script:Graph/users/$($script:Ctx.Upn[$side])/contacts/$id" $script:Ctx.Token $body $h) }
 
-    # DELETE on a contact moves it to Deleted Items (recoverable). Confirm in the ZZ-Test run.
+    # DELETE on a contact moves it to Deleted Items (recoverable). Checked in Outlook after the live test.
     Delete = { param($side, $id) Invoke-GraphRest DELETE "$script:Graph/users/$($script:Ctx.Upn[$side])/contacts/$id" $script:Ctx.Token | Out-Null }
 
     SendMail = { param($side, $subject, $text)

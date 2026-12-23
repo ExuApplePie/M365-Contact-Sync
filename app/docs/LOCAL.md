@@ -56,7 +56,7 @@ Instead of `Files.ReadWrite.All`, the app can be limited to exactly one site. A 
    ```
    To withdraw access later: `.\tools\Grant-SiteAccess.ps1 -SiteUrl ... -AppId <client id> -Revoke`.
 
-This path has not been exercised against a real tenant. If site lookup or folder creation is refused, the error will say so; the fallback is the broader `Files.ReadWrite.All` default.
+The [live test](../../README.md#live-test) passed with this access on 23 December 2026 (`-Revoke` has not been tried). If site lookup or folder creation is refused, the error will say so; the fallback is the broader `Files.ReadWrite.All` default.
 
 ## Run
 

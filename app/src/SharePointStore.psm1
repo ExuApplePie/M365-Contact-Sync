@@ -1,6 +1,6 @@
 # Exchange store backed by a SharePoint document library, via Microsoft Graph (no OneDrive sync client needed).
 # Same shape as New-FileStore (GetText / PutText / Lock / Unlock), so it can be passed to Invoke-PeerSync as -Exchange.
-# Only the single folder you name is read or written. UNVERIFIED against a real tenant (see README).
+# Only the single folder you name is read or written. Run against a real tenant by tools\Test-Live.ps1.
 Set-StrictMode -Version 2.0
 # Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}

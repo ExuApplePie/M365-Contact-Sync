@@ -135,7 +135,9 @@ A run passes when it ends with `0 failed`. CI runs all of them on Windows PowerS
 
 ## Project status
 
-The sync engine, the window and the tools are complete and tested against simulated mailboxes and a simulated SharePoint. The automated tests above use no real account. `app\Test-Live.cmd` runs an end-to-end test against two real mailboxes, and `app\Test-Scenarios.cmd` guides you through the same by hand. The live test has not yet been run against a real tenant.
+The sync engine, the window and the tools are complete. The automated tests above use simulated mailboxes and a simulated SharePoint, and no real account.
+
+The [live test](#live-test) was run against two real Microsoft 365 mailboxes on two PCs on 23 December 2026: all 39 checks passed. It does not cover the window, automatic sync, restore, groups of three or more, or how contacts appear on phones. `app\Test-Scenarios.cmd` guides you through a check by hand.
 
 ### Live test
 
@@ -149,7 +151,7 @@ It runs on two PCs at once, each with its own mailbox and the sign-in Contact Sy
    .\Test-Live.cmd -Helper
    ```
 
-Start them in either order, within 15 minutes of each other. The first PC runs the scenarios and shows the results. The other does what it is asked, in its own mailbox.
+Start them in either order, within 15 minutes of each other. A full run takes about 45 minutes. The first PC runs the scenarios and shows the results. The other does what it is asked, in its own mailbox.
 
 It tests sharing, merging, conflicts, deletes, disappeared contacts, unsharing and duplicates with contacts named `ZZ-Auto ...`. No other contact is seen or changed. The two PCs talk through the SharePoint folder `ContactSync-LiveTest`, which you can delete afterwards. The test contacts are removed at the end (they stay in Deleted Items). The result is saved in `app\data\livetest`. In a group, the other person is the first colleague in your settings; choose another with `-With name@yourfirm.com` on both PCs.
 

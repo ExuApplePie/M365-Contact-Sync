@@ -61,7 +61,7 @@ Untagged contacts are never read-modified, written or deleted.
 - Two-key arming: real writes happen only if the runbook is started with -Live AND `control.json` has {"enabled":true,"dryRun":false}. Anything else is a dry run.
 - Write plan is computed for every pair first; if planned writes exceed MaxWrites (default 50) the run aborts before writing anything.
 - Engine refuses to write to any contact that is neither Shared-tagged nor already linked ("untagged untouched" is enforced, and audited).
-- UNVERIFIED against a live tenant until the ZZ-Test end-to-end run: default-folder id lookup, PATCH of extended properties on contacts, DELETE semantics for contacts.
+- Verified against a live tenant by the two-PC live test (23 December 2026): default-folder id lookup, writing the extended property on contacts, DELETE removing a contact from the folder. Checked by hand in Outlook: the deleted contacts are in Deleted Items.
 - Optional `-EmailConflicts` switch (default OFF): emails each mailbox owner a copy of the open-conflict report FROM and TO their own mailbox, only when the
   set of open conflicts has changed since the last email, never in dry-run. Requires the extra RBAC role `Application Mail.Send` scoped to the same two
   mailboxes; leave it ungranted if the switch is never used. The file log remains the system of record.

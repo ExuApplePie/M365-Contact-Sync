@@ -12,7 +12,7 @@ Do the parts in order. Parts marked **[admin]** need a Global Administrator (or 
 
 **What this is:** each of you runs one PowerShell command on your own PC. It publishes your `Shared` contacts to a file in a SharePoint document library, and imports your colleague's file into your own Contacts folder. Nobody's run ever touches the other person's mailbox. No Azure, no server, no installs.
 
-**Honest status:** the logic is tested against fakes (see the README). The parts that talk to Microsoft 365 have no automated test, so start with `ZZ-Test` contacts. Every snag has a "send me" note below.
+**Honest status:** the logic is tested against fakes, and the [live test](../../README.md#live-test) passed against two real mailboxes on 23 December 2026. Your tenant may be set up differently, so still start with `ZZ-Test` contacts. Every snag has a "send me" note below.
 
 Names used below: **you** = `you@yourfirm.com` (call this person A), **colleague** = `partner@yourfirm.com` (B). Replace with the real addresses everywhere.
 
@@ -254,8 +254,7 @@ When asking for help, send: the exact error text, the newest file in `data\audit
 
 ## Things not done yet
 
-- An end-to-end automated test against real mailboxes for this design (use the manual `ZZ-Test` steps above instead).
-- Real-tenant verification of: sign-in with your app, the SharePoint grant and folder creation, writing the hidden sync ID to a contact, and what DELETE does to a contact (expected: moves to Deleted Items).
+The [live test](../../README.md#live-test) covers signing in, reading and writing the SharePoint folder, writing the hidden sync ID to a contact and deleting a contact, which lands in Deleted Items (checked in Outlook). It was run with the narrow `Sites.Selected` access from Parts 2 and 3. Still to be checked on a real tenant: withdrawing that access with `tools\Grant-SiteAccess.ps1 -Revoke`.
 
 Other documents: [README](../../README.md) (overview and status), [LOCAL.md](LOCAL.md) (the design and options in more depth), [USER-GUIDE.md](USER-GUIDE.md) (day to day), [WHY.md](WHY.md) (why this design).
 
