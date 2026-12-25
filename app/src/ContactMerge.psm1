@@ -54,8 +54,18 @@ function Get-CanonDigest($C) {
   return (@($parts) -join ';')
 }
 
+# No field of a contact is ever an object. Earlier versions saved an empty list as {}, which read back as one and showed up as "System.Collections.Hashtable".
+# (Assign inside each branch: "$x = if (...) { @() }" gives PowerShell's "nothing", which 5.1 writes to JSON as that same {}.)
 function Copy-Contact($C) {
-  $n = @{}; foreach ($k in $C.Keys) { $n[$k] = if ($C[$k] -is [array]) { @($C[$k]) } else { $C[$k] } }; return $n
+  $n = @{}
+  foreach ($k in $C.Keys) {
+    $v = $C[$k]
+    if ($k -like '_*') { $n[$k] = $v }
+    elseif ($v -is [array]) { $n[$k] = @($v | Where-Object { $_ -isnot [System.Collections.IDictionary] }) }
+    elseif ($v -is [System.Collections.IDictionary]) { if ($k -in $script:SetFields) { $n[$k] = @() } else { $n[$k] = '' } }
+    else { $n[$k] = $v }
+  }
+  return $n
 }
 
 # Three-way field merge. Returns Merged (agreed values), Conflicts (field names where both sides changed differently).

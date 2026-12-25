@@ -22,7 +22,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
-foreach ($mod in 'ContactMerge', 'Store', 'PeerEngine') { Import-Module (Join-Path $src "$mod.psm1") -Force }
+foreach ($mod in 'ContactMerge', 'Store', 'PeerEngine', 'Contacts') { Import-Module (Join-Path $src "$mod.psm1") -Force }
 
 $global:LiveTest = $null; $global:LiveSide = $null
 $Prefix = 'ZZ-Auto'
@@ -74,8 +74,8 @@ function Use-Run([string]$Run) {
   $global:LiveSide.run = $Run
   $global:LiveSide.store = New-FileStore (Join-Path $global:LiveSide.dir "data-$Run"); Set-StoreJson $global:LiveSide.store 'control.json' @{ enabled = $true; dryRun = $false }
 }
-function Invoke-MySync {
-  $r = @(Invoke-PeerSync -Client $global:LiveSide.client -Store $global:LiveSide.store -Exchange $global:LiveSide.files -Me $global:LiveSide.me -Peer $global:LiveSide.other -Live -MaxWrites 200 -MaxDeletes 100 6>$null)[-1]
+function Invoke-MySync([switch]$SendOnly) {      # -SendOnly: what the window does right after a save
+  $r = @(Invoke-PeerSync -Client $global:LiveSide.client -Store $global:LiveSide.store -Exchange $global:LiveSide.files -Me $global:LiveSide.me -Peer $global:LiveSide.other -Live -SendOnly:$SendOnly -MaxWrites 200 -MaxDeletes 100 6>$null)[-1]
   if ($r.Status -ne 'ok') { throw "The sync for $($global:LiveSide.me) ended with status '$($r.Status)'. Its log is in $(Join-Path $global:LiveSide.store.Root 'logs')." }
 }
 
@@ -98,7 +98,7 @@ function Invoke-Request($R) {
     'patch'   { [void](& $global:LiveSide.client.Patch 'A' $a['id'] $a['contact'] @($a['fields']) $a['etag'] $null); @{} }
     'delete'  { & $global:LiveSide.client.Delete 'A' $a['id']; @{} }
     'sync'    { Invoke-MySync; @{} }
-    'preview' { @{ attention = (Get-StoreJson $global:LiveSide.store 'reports/preview.json')['attention'] } }
+    'preview' { $v = Get-StoreJson $global:LiveSide.store 'reports/preview.json'; @{ attention = $v['attention']; changes = @($v['changes']) } }
     'answer'  { Set-PeerDecision $global:LiveSide.store $a['key'] $a['value']; @{} }
     'done'    { @{} }
     default   { throw "Unknown request '$($R['op'])'." }
@@ -171,6 +171,10 @@ function Get-Attention([string]$Who, [string]$Kind, [string]$Name) {
   @($att[$Kind] | Where-Object { $_ -and ($_['name'] -eq $Name -or ($_['theirs'] -and $_['theirs']['name'] -eq $Name)) })
 }
 function Set-Answer([string]$Who, [string]$Key, [string]$Value) { if ($Who -eq 'a') { Set-PeerDecision $global:LiveSide.store $Key $Value } else { [void](& $global:LiveTest.send 'answer' @{ key = $Key; value = $Value }) } }
+# The list of changes a person is shown after their last sync
+function Get-Changes([string]$Who) { $c = if ($Who -eq 'a') { (Get-StoreJson $global:LiveSide.store 'reports/preview.json')['changes'] } else { (& $global:LiveTest.send 'preview' @{}).changes }; @($c | Where-Object { $_ }) }
+# What a button on the app's Contacts page does, on this PC: the same code the window runs
+function Invoke-App($Change) { Invoke-ContactChange $global:LiveSide.client $global:LiveSide.store $Change }
 function Test-Shared_($C) { $C -and @($C['categories']) -contains 'Shared' }
 # A contact both people have, in step with each other
 function New-Pair([string]$What, $Extra = @{}) { $s = New-Spec $What; foreach ($k in $Extra.Keys) { $s[$k] = $Extra[$k] }; $n = Add-Contact 'a' $s; Sync-Both; if (-not (Get-Contact 'b' $n)) { throw "$n did not arrive at B." }; $n }
@@ -245,11 +249,38 @@ $Scenarios = [ordered]@{
       Remove-Contact 'a' $n; Sync-Both
       Say-Result ([bool](Get-Contact 'b' $n)) "[$answer] B keeps the copy"
       $m = @(Get-Attention 'a' 'missing' $n); Say-Result ($m.Count -eq 1) "[$answer] A is asked what happened"
+      Say-Result (@(Get-Attention 'b' 'deletes' $n).Count -eq 1) "[$answer] B is asked about their copy without A doing anything"
       if (-not $m.Count) { continue }
       Set-Answer 'a' "missing:$($m[0]['sid'])" $answer; Sync-Both
-      if ($answer -eq 'restore') { Say-Result ([bool](Get-Contact 'a' $n)) '[restore] A has it again' }
+      if ($answer -eq 'restore') { Say-Result ([bool](Get-Contact 'a' $n) -and -not @(Get-Attention 'b' 'deletes' $n).Count) '[restore] A has it again, and B is no longer asked' }
       else { Say-Result ([bool](Get-Contact 'b' $n) -and @(Get-Attention 'b' 'deletes' $n).Count -eq 1) '[delete] B is asked about their copy' }
     }
+  }
+  'Delete contact in the app reaches the other person' = {
+    $n = New-Pair 'appdelete'
+    [void](Invoke-App @{ op = 'delete'; id = (Get-Contact 'a' $n)['_id']; both = $true; asked = $true })
+    Invoke-MySync -SendOnly; Invoke-Sync 'b'
+    Say-Result (-not (Get-Contact 'a' $n)) 'it leaves A as soon as it is sent'
+    Say-Result ([bool](Get-Contact 'b' $n) -and @(Get-Attention 'b' 'deletes' $n).Count -eq 1) 'B still has it and is asked about it'
+  }
+  'Share in the app, then delete before the list is refreshed' = {
+    $s = New-Spec 'appshare'; $n = $s['displayName']; $s.Remove('categories')
+    [void](Invoke-App @{ op = 'create'; fields = $s; share = $true }); Invoke-MySync -SendOnly; Invoke-Sync 'b'
+    Say-Result ([bool](Get-Contact 'b' $n)) 'a contact saved in the app arrives after the send'
+    $id = (Get-Contact 'a' $n)['_id']
+    $r = Invoke-App @{ op = 'delete'; id = $id; both = $false; asked = $false }      # the window's list still says it was never sent
+    Say-Result ([bool]$r['ask'] -and [bool](Get-Contact 'a' $n)) 'nothing is deleted before the person has had the choice for both'
+    [void](Invoke-App @{ op = 'delete'; id = $id; both = $true; asked = $true }); Invoke-MySync -SendOnly; Invoke-Sync 'b'
+    Say-Result (@(Get-Attention 'b' 'deletes' $n).Count -eq 1) 'B is asked about their copy'
+  }
+  'Empty fields are not reported as differences' = {
+    $n = New-Pair 'empty'      # no phone numbers, chat addresses or address at all
+    Set-Contact 'a' $n @{ jobTitle = 'Changed' }; Sync-Both 1
+    $seen = @(Get-Changes 'b' | Where-Object { $_['name'] -eq $n })
+    Say-Result ($seen.Count -eq 1 -and ((@($seen[0]['details']) -join ' ') -notmatch 'System\.|phone|IM address|Business address')) 'B is told about the edit and nothing else' (@($seen | ForEach-Object { $_['details'] }) -join '; ')
+    Sync-Both
+    $left = @(foreach ($w in 'a', 'b') { Get-Changes $w | Where-Object { $_['name'] -eq $n } })
+    Say-Result (-not $left.Count) 'after that there is nothing left to change' (@($left | ForEach-Object { $_['details'] }) -join '; ')
   }
   'Unsharing leaves both copies' = {
     $n = New-Pair 'unshare'

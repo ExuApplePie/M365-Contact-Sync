@@ -84,7 +84,7 @@ Your private data (state, backups, audit log, conflict report, `control.json`) l
 - **Backup** of your mailbox before any live run that changes it.
 - **Snapshots are checked:** a half-synced or damaged file, or one older than the last you received, is rejected, and an absent or invalid file never causes deletions. This does not protect against someone who deliberately edits the file: keep the site to the two of you.
 - **You approve the list.** `-Live` shows every change and asks Y/N. Unattended runs (`-Auto`) stop at 20 changes or `-MaxDeletes` (10) deletes, and deletes by your colleague wait for a decision on the Deletes page of the window, also with `-Live`. When the connection fails, `-Auto` tries again after 2 and 8 minutes.
-- **Missing is not deleted:** contacts that vanish from your folder never delete your colleague's copies.
+- **Missing is not deleted:** contacts that vanish from your folder never delete your colleague's copies by themselves; your colleague is asked.
 - **Off switch:** `"enabled": false` in your `control.json`. Remove your colleague's access to the site to stop your colleague receiving anything new (their run then ignores a missing file and deletes nothing).
 
 ## If a run is interrupted

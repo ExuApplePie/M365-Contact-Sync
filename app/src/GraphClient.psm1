@@ -7,6 +7,7 @@ Import-Module (Join-Path $PSScriptRoot 'Cache.psm1')
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
 $script:Graph       = 'https://graph.microsoft.com/v1.0'
+$script:Junk        = 'System.Collections.Hashtable'      # what an earlier version could write into Outlook for an empty field
 $script:SyncIdProp  = 'String {b6c1f1a2-7d34-4a58-9e0f-3c2d8a5e1f90} Name ContactSyncId'
 $script:PrivateProp = 'Boolean {00062008-0000-0000-C000-000000000046} Id 0x8506'
 $script:Scalars = @('displayName','givenName','middleName','surname','nickName','title','generation','fileAs','companyName','jobTitle',
@@ -58,12 +59,12 @@ function ConvertFrom-GraphContact($g) {
   $p = @{}; foreach ($x in $g.PSObject.Properties) { $p[$x.Name] = $x.Value }
   $names = @{}
   $c = @{ _id = $p['id']; _etag = $p['@odata.etag']; _created = [string]$p['createdDateTime']; _modified = [string]$p['lastModifiedDateTime']; _syncId = ''; _private = $false; _raw = $g; _emailNames = $names }
-  foreach ($f in $script:Scalars) { $c[$f] = [string]$p[$f] }
+  foreach ($f in $script:Scalars) { $c[$f] = [string]$p[$f]; if ($c[$f] -eq $script:Junk) { $c[$f] = '' } }
   $c['birthday'] = if ($p['birthday']) { ([string]$p['birthday']).Substring(0, 10) } else { '' }
   foreach ($f in $script:Sets) {
     $l = New-Object System.Collections.ArrayList
     foreach ($v in @($p[$f])) {
-      if (-not $v) { continue }
+      if (-not $v -or "$v" -eq $script:Junk) { continue }
       if ($f -ne 'emailAddresses') { [void]$l.Add([string]$v); continue }
       $address = [string](Get-Prop $v 'address'); if ($address) { $names[$address.ToLowerInvariant()] = [string](Get-Prop $v 'name'); [void]$l.Add($address) }
     }

@@ -184,7 +184,8 @@ $s = $w.sA; [IO.File]::WriteAllText((Join-Path $s.Root 'run.lock'), '999999'); C
 Check ((& $s.Lock 'run.lock' 30) -eq $false) 'lock of a running process holds'; & $s.Unlock 'run.lock'
 
 # ---- random histories with accidents: contacts vanish, runs are cut off at random points, PCs lose their memory.
-# Whatever happens: a contact nobody tagged Deleted still exists on the other side.
+# Whatever happens: a contact nobody tagged Deleted still exists on the other side. Nobody answers a delete request during the history
+# (-Hold): a vanished contact asks the other person, and only their yes may remove their copy.
 $global:boom = 0
 for ($i = 0; $i -lt $Iterations; $i++) {
   $w = New-World; $n = 0; $deleted = @{}; $everBoth = @{}; $hist = @()
@@ -199,9 +200,9 @@ for ($i = 0; $i -lt $Iterations; $i++) {
       2 { if ($t) { $hist += "$k VANISH $($t['displayName'])"; H-Vanish $k $t['_id'] } }
       3 { if ($t -and (Test-Shared $t)) { $hist += "$k DELETE $($t['displayName'])"; $deleted[$t['displayName']] = 1; H-Del $k $t['_id'] } }
       4 { if ($t) { $hist += "$k untag $($t['displayName'])"; H-Edit $k $t['_id'] @{ categories = @() } } }
-      5 { $hist += "run$k CUT OFF"; $global:boom = 1 + $rnd.Next(6); try { if ($k -eq 'a') { [void](RunA $w -Live) } else { [void](RunB $w -Live) } } catch {}; $global:boom = 0 }
+      5 { $hist += "run$k CUT OFF"; $global:boom = 1 + $rnd.Next(6); try { if ($k -eq 'a') { [void](RunA $w -Live -Hold) } else { [void](RunB $w -Live -Hold) } } catch {}; $global:boom = 0 }
       { $_ -in 6, 7 } { $hist += "send$k"; if ($k -eq 'a') { [void](RunA $w -Live -SendOnly) } else { [void](RunB $w -Live -SendOnly) } }
-      default { $hist += "run$k"; if ($k -eq 'a') { [void](RunA $w -Live) } else { [void](RunB $w -Live) } }
+      default { $hist += "run$k"; if ($k -eq 'a') { [void](RunA $w -Live -Hold) } else { [void](RunB $w -Live -Hold) } }
     }
     foreach ($z in @($global:M['a'].items.Values)) { if (Find-By 'b' $z['displayName']) { $everBoth[$z['displayName']] = 1 } }
     # someone's own accident may remove their own copy, but never the last one through a sync

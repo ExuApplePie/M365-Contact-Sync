@@ -217,7 +217,7 @@ Phone note: Outlook mobile only copies contacts to the phone's contacts (and so 
 - Run the command (Part 5 with `-Live`) whenever you have changed shared contacts, and now and then to collect theirs. Daily is plenty.
 - A change takes **two runs** to make a round trip (yours, then theirs).
 - Delete a shared contact **for both of you**: add the category **Deleted** next to `Shared`, then sync. Your colleague decides on their **Deletes** page whether to delete their copy or keep it privately. If your colleague changed it and you had not seen that, it is kept.
-- Only deleting it in Outlook (or moving it) does **not** delete your colleague's copy: Contact Sync asks what you meant.
+- Deleting it in Outlook (or moving it) does the same: your colleague is asked about their copy, and you can still put yours back from your **Deletes** page. If more disappear at once than the delete limit (10), only you are asked.
 - Remove the `Shared` category: **unshare**. All copies stay. If you are two, the tag is removed from the other copy as well; in a group, the others go on sharing.
 - Conflicts (you both changed the same field differently): neither is overwritten. They are listed in `data\conflicts\open.md`. Choose a value in the window, or edit either copy so both match.
 
@@ -231,7 +231,7 @@ Phone note: Outlook mobile only copies contacts to the phone's contacts (and so 
 | Cut the app's SharePoint access | `.\tools\Grant-SiteAccess.ps1 -SiteUrl ... -AppId <client id> -Revoke` |
 | Recover a deleted contact | **Restore contacts** in the window (or `app\Restore-Contacts.cmd`), or Deleted Items in Outlook |
 
-Built-in brakes: when you sync yourself, you see the list and decide. The automatic sync stops at 20 changes and asks you. A delete made by your colleague is never carried out without your OK. Contacts that vanish are never deleted on the other side.
+Built-in brakes: when you sync yourself, you see the list and decide. The automatic sync stops at 20 changes and asks you. A delete made by your colleague is never carried out without your OK. Contacts that vanish are never deleted on the other side without that person's OK.
 
 ## Troubleshooting
 
@@ -297,7 +297,7 @@ Start with one `ZZ-Test One` contact (with an email address and a company) tagge
 
 **A delete for both.** On A add the category `Deleted` to `ZZ-Test One` (next to `Shared`), sync A, then B. On B open **Deletes** in the window and choose **Delete my copy too**. It is gone on both and in Deleted Items. Repeat with **Keep it just for me**: B keeps it without the `Shared` category.
 
-**An accident.** Delete `ZZ-Test One` in Outlook on A without tagging it. After syncing, B still has it, and Contact Sync on A asks what you meant.
+**An accident.** Delete `ZZ-Test One` in Outlook on A without tagging it. After syncing A then B, B still has it and is asked about it on the **Deletes** page; A's page offers to put it back.
 
 **A duplicate that is already tagged.** Before the first sync, on B create `ZZ-Test One` yourself with the **same email** and tag it `Shared`. Sync A, then B. The two are recognised as the same person and **linked, not duplicated**.
 
@@ -325,7 +325,7 @@ After the first sign-in, `Sync-Contacts.ps1` saves the sign-in in `data\auth.cac
 
 **Conflicts stay open.** A conflict is listed in `data\conflicts\open.md` (and in the log) on every sync, with the date it was first seen, until the two copies actually agree on that field. Dry-runs, an unrelated edit, or a missing or damaged file from your colleague never clear it.
 
-**Deletes.** Only a contact tagged `Shared` and `Deleted` (or "For both of us" in the window) travels. Your copy goes at your next sync; your colleague's copy waits on their Deletes page until they approve it or keep it privately, unless your colleague edited it after receiving your last version (then their edit wins). It should land in Deleted Items; check that once with a ZZ-Test contact.
+**Deletes.** A contact tagged `Shared` and `Deleted`, deleted with "For both of us" in the window, or removed in Outlook is announced to your colleague. A tagged one leaves your mailbox at your next sync (at once from the window); your colleague's copy waits on their Deletes page until they approve it or keep it privately, unless your colleague edited it after receiving your last version (then their edit wins). It should land in Deleted Items; check that once with a ZZ-Test contact.
 
 **Troubleshooting: "The underlying connection was closed: An unexpected error occurred on a send".** Older Windows PowerShell uses outdated TLS settings by default, and Microsoft's servers sometimes refuse them. The scripts now switch to TLS 1.2 themselves and retry a few times on a dropped connection (you will see "connection hiccup, trying again"). If it still fails after the retries, check the PC's internet, VPN or proxy and run it again.
 
