@@ -65,6 +65,9 @@ function Invoke-ContactChange($Client, $Store, $Change) {
       if ($Change['both']) {      # the same mark as tagging it in Outlook: the next syncs delete both copies, unless the colleague has just edited theirs
         if (-not (Test-Tag $c 'Shared') -or -not $c['_syncId']) { throw 'This contact is no longer shared, so only your own copy can be deleted. Press Refresh.' }
         Set-Tag $c 'Deleted' $true; $out.rows += , (ConvertTo-PersonRow (Save-Now $Client $c @('categories')))
+      } elseif ($null -ne $Change['asked'] -and -not $Change['asked'] -and $c['_syncId'] -and (Test-Tag $c 'Shared') -and -not $c['_private']) {
+        # The window's list was older than the last sync: it did not know the contact had been sent, so nobody was asked about the colleague's copy. Ask now.
+        $out.rows += , (ConvertTo-PersonRow $c); $out['ask'] = $true
       } else {
         if ($c['_raw']) { Set-StoreJson $Store "backups/$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))-deleted.json" @(, $c['_raw']) }
         $key = "missing:$($c['_syncId'])"; if ($c['_syncId']) { Set-PeerDecision $Store $key 'unshare' }      # already answered: the sync need not ask why it is gone

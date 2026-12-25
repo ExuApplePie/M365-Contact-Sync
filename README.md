@@ -107,7 +107,7 @@ To pause syncing on a PC, set `"enabled": false` in `app\data\control.json`.
 
 - **Your mailbox only.** You sign in as yourself, and the app can change only your own contacts.
 - **Private contacts are left alone.** Syncing never changes contacts without the `Shared` category, and never shares contacts marked Private in Outlook.
-- **Deletes need a decision.** A missing contact never deletes the other copy, and a colleague's delete waits for your approval.
+- **Deletes need a decision.** No copy is removed without its owner's approval: a delete, in the app or in Outlook, appears on each colleague's Deletes page and waits there.
 - **Concurrent edits are not overwritten.** Every write checks that the contact has not changed in Outlook in the meantime.
 - **Interrupted syncs recover.** The next sync finishes the work. Damaged or outdated files are rejected.
 
@@ -137,7 +137,7 @@ A run passes when it ends with `0 failed`. CI runs all of them on Windows PowerS
 
 The sync engine, the window and the tools are complete. The automated tests above use simulated mailboxes and a simulated SharePoint, and no real account.
 
-The [live test](#live-test) was run against two real Microsoft 365 mailboxes on two PCs on 23 December 2026: all 39 checks passed. It does not cover the window, automatic sync, restore, groups of three or more, or how contacts appear on phones. `app\Test-Scenarios.cmd` guides you through a check by hand.
+The [live test](#live-test) was run against two real Microsoft 365 mailboxes on two PCs on 23 December 2026: all 39 checks passed. Checks added since then (deleting and sharing through the app's own code, sending right after a save, and empty fields) have not yet been run against real mailboxes. It does not cover the window itself, automatic sync, restore, groups of three or more, or how contacts appear on phones. `app\Test-Scenarios.cmd` guides you through a check by hand.
 
 ### Live test
 

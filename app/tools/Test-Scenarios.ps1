@@ -130,7 +130,7 @@ $Guides = [ordered]@{
     @('PC 1',  'Option 7 (it disappears only here). Then check for changes in Contact Sync.'),
     @('HUMAN', 'Contact Sync says it is no longer in your Contacts. Choose: put it back, delete it for the others too, or only the others keep it.'),
     @('BOTH',  'Sync on PC 1, then PC 2, then PC 1.'),
-    @('EXPECT','Until you answer, PC 2 keeps its copy. After your answer, exactly what you chose has happened on both PCs.')) }
+    @('EXPECT','PC 2 keeps its copy until PC 2 decides on its Deletes page. Putting it back on PC 1 removes that question.')) }
 }
 
 function Show-Guide($g) {

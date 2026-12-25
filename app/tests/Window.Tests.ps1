@@ -70,7 +70,7 @@ $box = ConvertTo-Hashtable ([IO.File]::ReadAllText((Join-Path $data 'mailbox.jso
 Check ($t -match 'signin=SignInPage ABCD-1234') 'the sign-in code is shown'
 Check ($t -match 'questions=2 .*nav=Deletes  -  2' -and $t -match 'after=Continue with 2 answers') 'questions are asked and answers collected'
 Check ($t -match 'followup=1 yes' -and $t -match 'review=0 apply') 'the updated list is shown before anything is done'
-Check ($t -match "done=True ok You're all set toast=5 changes made" -and $t -match 'again=Everything is up to date') 'changes are made, then everything is up to date'
+Check ($t -match "done=True ok You're all set toast=6 changes made" -and $t -match 'again=Everything is up to date') 'changes are made, then everything is up to date'
 Check ((Box 'Ann Lee').Count -eq 1 -and (Box 'Dan Holt')[0]['jobTitle'] -eq 'Director' -and (Box 'Eve Marsh').Count -eq 1) 'Outlook has the new, changed, chosen and restored contacts'
 Check (-not (Box 'Bob Ray').Count -and (Box 'Robert Ray').Count -eq 1 -and (Box 'Finn Cole').Count -eq 1) 'same person linked, kept copy kept'
 Check ($t -match 'kept=Continue with 2 answers') 'looking at another page does not lose the answers'
@@ -87,7 +87,7 @@ Check ($t -match 'cached=PeoplePage \[\] .*Checking Outlook' -and $t -match 'ref
 Check ($t -match 'pending=Save 1 change' -and $t -match 'shared=1 change saved' -and @((Box 'Finn Cole')[0]['categories']) -contains 'Shared') 'contacts page: a switch shares a contact after Save'
 $ha = (Box 'Hana Mori')[0]; Check ($t -match 'name=Hana Mori' -and $t -match 'bad="hana@" does not look' -and $t -match 'added=Saved\. Sending it to Pat' -and @($ha['emailAddresses']).Count -eq 2 -and @($ha['categories']) -contains 'Shared') 'contacts page: a new contact, with a wrong address explained first'
 Check ($t -match 'edit=Ann Lee Counsel' -and $t -match 'stay=EditPage Judge' -and $t -match 'edited=Saved' -and (Box 'Ann Lee')[0]['jobTitle'] -eq 'Judge') 'contacts page: an edit is saved, and leaving asks first'
-Check ($t -match 'marked=Marked.* Gwen Park' -and @((Box 'Gwen Park')[0]['categories']) -contains 'Deleted' -and $t -match 'mine=Deleted' -and -not (Box 'Cara Stone').Count) 'contacts page: delete for both marks it, delete mine removes it'
+Check ($t -match 'marked=Deleting it.* Gwen Park' -and @((Box 'Gwen Park')[0]['categories']) -contains 'Deleted' -and $t -match 'mine=Deleted' -and -not (Box 'Cara Stone').Count) 'contacts page: delete for both marks it, delete mine removes it'
 Check ($t -match 'failed=EditPage Lost\? A sync is running') 'contacts page: when saving fails, what was typed is still there'
 if ($fail) { Write-Host $t; Write-Host $log }
 "$pass passed, $fail failed"; if ($fail) { exit 1 }

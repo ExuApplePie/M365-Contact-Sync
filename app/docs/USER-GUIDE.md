@@ -25,7 +25,7 @@ The **Contacts** page shows everyone in your main Outlook Contacts folder. You c
 
 - **Share:** switch on **Shared** next to a name, as many as you like, then press **Save**. This is the same as giving the contact the category `Shared` in Outlook.
 - **Edit or add:** click a name, or press **New contact**. It is saved in your Outlook straight away, and changes to shared contacts are sent at once. Your colleague gets them within a minute or two if their app is open with automatic sync on, otherwise at their next sync.
-- **Delete:** open the contact and press **Delete contact**. For a shared contact you choose: **For both of us**, or **For everybody** in a group (it leaves your Outlook at the next sync, and your colleague is asked about their copy; until then you can still press **Keep it after all**) or **Only my copy**.
+- **Delete:** open the contact and press **Delete contact**. For a shared contact you choose: **For both of us**, or **For everybody** in a group (it leaves your Outlook at once, and your colleague is asked about their copy) or **Only my copy**.
 
 Photos, birthdays, home addresses and your other categories are not shown there. They stay as they are; edit them in Outlook. If someone changed the same field in Outlook while you were typing, nothing is overwritten: the app tells you.
 
@@ -38,7 +38,7 @@ When your colleague deletes a contact you share, **your copy stays** until you d
 
 Nothing happens until you press the blue button at the bottom, and there is no deadline. If you have changed the contact since you last both had the same version, it is not offered for deletion: your version is kept and shared again.
 
-The same page lists contacts that disappeared from your own Outlook (put them back, ask your colleague to delete them too, or leave them to your colleague) and your own deletes that your colleague has not decided about yet.
+The same page lists contacts that disappeared from your own Outlook. Your colleague is asked about their copies; you can still put yours back, confirm you meant it, or let only your colleague keep it (if more disappear at once than the delete limit, 10 by default, nobody is asked until you say so) and your own deletes that your colleague has not decided about yet.
 
 ## In a group of three or more
 
@@ -86,7 +86,7 @@ The next time you run the sync it is published; the next time your colleague run
 | You and your colleague edit **different** fields | Both edits are kept |
 | You both edit the **same** field differently | Neither is overwritten. It is listed as a conflict (see below) until one copy is fixed |
 | **Delete it for both of you:** give it the category **Deleted** as well (so `Shared` **and** `Deleted`) | Your next sync deletes your copy, and your colleague is asked whether to delete theirs or keep it privately. If they changed it and you had not seen that yet, it is kept and the Deleted tag is taken off; tag it again if you still want it gone |
-| Just delete it in Outlook, or move it to another folder | **Your colleague keeps their copy.** The Deletes page asks you: put it back, ask your colleague to delete it too, or let only your colleague keep it |
+| Just delete it in Outlook, or move it to another folder | **Your colleague keeps their copy.** After the next sync it is on your colleague's Deletes page, where they decide. Your own Deletes page lets you put it back |
 | Copy a shared contact and change the copy | The copy is a new contact of its own; the original is not touched |
 | Remove the "Shared" category | **Unshare.** All copies stay. If you are two, the other copy loses the tag as well. In a group, the others go on sharing |
 | Mark a contact **Private** in Outlook | Never shared, even if it has the category |

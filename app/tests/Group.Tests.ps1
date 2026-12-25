@@ -43,7 +43,7 @@ Check ((Count 'b') -eq 0 -and (Count 'c') -eq 1 -and -not (Test-Shared (Find-By 
 $g = New-GroupWorld 4; $id = H-Add 'a' (Ann); GRound $g 2; H-Del 'a' $id; H-Edit 'c' (Find-By 'c' 'Ann Lee')['_id'] @{ jobTitle = 'Newer' }; [void](Sync $g 'a'); [void](Sync $g 'b'); Check ((Count 'b') -eq 0) '(b has deleted it too)'; [void](Sync $g 'c'); GRound $g 2
 Check ((Job $g) -eq 'Newer,Newer,Newer,Newer') 'an edit somebody made at the same time beats the delete, for everybody' (Job $g)
 $g = New-GroupWorld 3; $id = H-Add 'a' (Ann); [void](Sync $g 'a'); [void](Sync $g 'b'); H-Del 'a' $id; [void](Sync $g 'a'); [void](Sync $g 'c'); Check ((Count 'c') -eq 0) 'somebody who joins later does not get a contact that is on its way out'
-$g = New-GroupWorld 3; $id = H-Add 'a' (Ann); GRound $g 2; H-Vanish 'a' $id; GRound $g 2; Check ((Count 'b') -eq 1 -and (Count 'c') -eq 1 -and @((GView $g 'a').attention.missing).Count -eq 1) 'a contact that merely disappears stays with the others'
+$g = New-GroupWorld 3; $id = H-Add 'a' (Ann); GRound $g 2; H-Vanish 'a' $id; GRound $g 2 $Hold; Check ((Count 'b') -eq 1 -and (Count 'c') -eq 1 -and @((GView $g 'a').attention.missing).Count -eq 1 -and @((GView $g 'b').attention.deletes).Count -eq 1 -and @((GView $g 'c').attention.deletes).Count -eq 1) 'a contact that merely disappears stays with the others, who are each asked'
 
 # ---- leaving and joining
 $g = New-GroupWorld 3; $id = H-Add 'a' (Ann); GRound $g 2; H-Edit 'a' $id @{ categories = @() }; GRound $g 2; H-Edit 'b' (Find-By 'b' 'Ann Lee')['_id'] @{ jobTitle = 'Later' }; GRound $g 2
