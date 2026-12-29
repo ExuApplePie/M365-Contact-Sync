@@ -76,7 +76,7 @@ function Get-Issues($Health, [string]$Peer, [string]$PeerLast, $Task, [datetime]
   elseif ($Health.fails -and ($k -notin 'offline', 'busy' -or $Health.fails -ge 3 -or $Health.downHours -ge 24)) { @{ level = $(if ($Health.downHours -ge 24 -or $k -notin 'offline', 'busy') { 'bad' } else { 'warn' }); id = $k; title = "Syncing does not work at the moment"; text = (Format-Failure $k) } }
   if ($Health.failed) { @{ level = 'warn'; id = 'errors'; title = "$($Health.failed) contact(s) could not be updated"; text = 'Everything else was synced. They are tried again at every sync. Open the full log to see which ones.' } }
   if ($Task -and -not $Task.works) { @{ level = 'warn'; id = 'task'; title = 'The automatic sync does not start'; text = 'Switch Sync automatically off and on again (bottom left). That sets it up anew.' } }
-  if ($PeerLast -and ($Now - ([datetime]$PeerLast).ToUniversalTime()).TotalDays -ge 7) { @{ level = 'warn'; id = 'peer-silent'; title = "$Silent has not synced for $([int][Math]::Floor(($Now - ([datetime]$PeerLast).ToUniversalTime()).TotalDays)) days"; text = "Your changes are ready, but $Silent only gets them after a sync. Ask whether everything works there." } }
+  if ($PeerLast -and ($Now - ([datetime]$PeerLast).ToUniversalTime()).TotalDays -ge 7) { @{ level = 'warn'; id = 'peer-silent'; title = "Nothing new from $Silent for $([int][Math]::Floor(($Now - ([datetime]$PeerLast).ToUniversalTime()).TotalDays)) days"; text = "Your changes are ready, but $Silent only gets them after a sync. Ask whether everything works there." } }
 }
 # Should an automatic run disturb the person? $null = no. A short loss of connection is normal on a laptop, so that is only reported after a day.
 function Get-Notice($Health, $Issues, [string[]]$Todo) {

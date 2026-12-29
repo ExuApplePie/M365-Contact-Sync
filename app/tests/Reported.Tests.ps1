@@ -88,11 +88,12 @@ $t = if (Test-Path $out) { [IO.File]::ReadAllText($out) } else { '' }; $j = Conv
 $n0 = $fail
 Check ($t -match 'refused=.*1 contact from Pat could not be saved.*New Person.*Outlook refused' -and $t -notmatch 'refused=.*(added|updated) from') 'window: a failed write is reported as failed, with the reason'
 Check ($t -match 'later=.*1 contact added from Pat') 'window: a new contact is called added, once it is really there'
-Check ($t -match 'send=.*could not be sent to Pat.*Outlook refused.* again=True' -and $t -cnotmatch 'send=.*Sent to Pat') 'window: a send that failed is not called sent, and is tried again'
+Check ($t -match 'send=.*could not be sent to Pat.*Outlook refused.* again=True' -and $t -cnotmatch 'send=.*Sent to the shared folder') 'window: a send that failed is not called sent, and is tried again'
 Check ($t -match 'asked=Delete,For both of us' -and @($j.Values | Where-Object { $_['displayName'] -eq 'Ann Lee' }).Count -eq 1) 'window: a stale list still leads to the choice for both'
 if ($fail -ne $n0) { Write-Host $t; Write-Host ([IO.File]::ReadAllText($err)) }
 
 # ---- a second start brings the open window forward instead of opening another
+[IO.File]::Delete((Join-Path $data 'unsent.txt'))      # nothing left to send, or closing would ask first
 $o1 = Join-Path $w.dirA 'first.txt'; $o2 = Join-Path $w.dirA 'second.txt'; $h1 = Join-Path $w.dirA 'first.ps1'; $h2 = Join-Path $w.dirA 'second.ps1'
 [IO.File]::WriteAllText($h1, ($common + @'
 

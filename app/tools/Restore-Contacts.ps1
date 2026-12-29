@@ -24,5 +24,6 @@ if (-not $Backup) { $Backup = $files[0].Name }
 $file = @($files | Where-Object { $_.Name -eq $Backup })[0]; if (-not $file) { throw "Backup $Backup not found." }
 $client = Connect-OwnMailbox $own.Cfg $store
 . (Join-Path $PSScriptRoot 'Restore-Core.ps1')
-Invoke-RestoreRun -Client $client -Store $store -File $file -Files $files -List:$List -ApplyFile $ApplyFile
+if (-not $List -and -not (& $store.Lock 'run.lock' 30)) { throw 'A sync is running right now, probably the automatic one. Try again in a minute.' }      # never at the same time as a sync
+try { Invoke-RestoreRun -Client $client -Store $store -File $file -Files $files -List:$List -ApplyFile $ApplyFile } finally { if (-not $List) { & $store.Unlock 'run.lock' } }
 if (-not $List) { Write-Activity $own.Store @{ kind = 'restore'; status = 'ok'; ms = [int]$clock.ElapsedMilliseconds } }

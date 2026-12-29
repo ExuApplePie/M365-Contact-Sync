@@ -21,8 +21,8 @@ $steps = @(
   { Press $ui.PrimaryBtn },
   { Say "first=$($ui.Headline.Text) hint=$($ui.AutoHint.Text)"; Signal 1; Press $ui.PeopleBtn },
   { Edit-Job 'Ann Lee' 'Judge' },
-  { Say "saved=$(Toasts)"; $global:until = { (Toasts) -match 'Sent to' } },
-  { Say "sent=$(Toasts) page=$($S.Page)"; Shot '20-sent'; Colleague 'edit'; Signal 2; $global:until = { $S.New } },
+  { Say "saved=$(Toasts)"; Say "sending=$($ui.SendBar.Visibility) $($ui.SendTitle.Text) full=$($ui.SendProgress.Value -ge 100)"; $global:until = { (Toasts) -match 'Sent to' } },
+  { Say "sent=$(Toasts) page=$($S.Page)"; Say "donebar=$($ui.SendTitle.Text) $($ui.SendProgress.Value)"; Shot '20-sent'; Colleague 'edit'; Signal 2; $global:until = { $S.New } },
   { Say "new=$($ui.HomeBtn.Content) $(Toasts) page=$($S.Page)"; Shot '21-new'; Press $ui.HomeBtn; Say "list=$($ui.Headline.Text) $($ui.PrimaryBtn.Tag) $($ui.HomeBtn.Content)"
     $global:auto = $true; Update-Header; Press $ui.PeopleBtn; Signal 3; $global:until = { (Toasts) -match 'updated from' } },
   { Say "auto=$(Toasts) old=$($S.PeopleOld)"; Colleague 'delete'; Signal 4; $global:until = { Get-PendingCount } },
@@ -34,7 +34,8 @@ $steps = @(
   { [IO.File]::WriteAllText((Join-Path $S.Store.Root 'fail.txt'), ''); Edit-Job 'Ann Lee' 'Duke' }, { $global:until = { (Toasts) -match 'not sent' } },
   { $ui.Toasts.Children.Clear(); [IO.File]::Delete((Join-Path $S.Store.Root 'fail.txt')); Say "waits=$($S.NotBefore -gt (Get-Date).AddSeconds(5))"; Set-StoreJson $S.Store 'watch-beat.json' @{ at = (Get-Date).ToUniversalTime().AddSeconds(1).ToString('o'); ok = $true }; $global:until = { (Toasts) -match 'Sent to' } },
   { Say "back=$(Toasts) unsent=$(Test-Path (Join-Path $S.Store.Root 'unsent.txt'))"; [IO.File]::WriteAllText((Join-Path $S.Store.Root 'fail.txt'), ''); Edit-Job 'Ann Lee' 'Lord' }, { $global:until = { (Toasts) -match 'not sent' } },
-  { Say "offline=$(Toasts) again=$($S.Send)"; [IO.File]::Delete((Join-Path $S.Store.Root 'fail.txt')); $win.Close() })      # closing sends what is left
+  { Say "offline=$(Toasts) again=$($S.Send)"; Say "bar=$($ui.SendBar.Visibility) $($ui.SendTitle.Text) $($ui.SendProgress.Value) $($ui.SendNowBtn.Content)"; Shot '23-unsent'; [IO.File]::Delete((Join-Path $S.Store.Root 'fail.txt')); $win.Close(); $global:until = { $S.Frame } },
+  { Say "ask=$($ui.DialogTitle.Text)"; Press $ui.DialogYes })      # closing sends what is left
 $script:step = 0; $global:until = $null; $script:t0 = $script:ts = Get-Date
 $drv = New-Object Windows.Threading.DispatcherTimer; $drv.Interval = [TimeSpan]::FromMilliseconds(150)
 $drv.add_Tick({ try {
@@ -53,13 +54,15 @@ while (-not $p.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt 90) {
 }
 Start-Sleep 4; [void](RunA $w -Live *> $null); $last = (Find-By 'a' 'Ann Lee')['jobTitle']      # the send that was started while closing needs a moment
 $t = [IO.File]::ReadAllText($out); $j = ConvertTo-Hashtable ([IO.File]::ReadAllText($box) | ConvertFrom-Json); function Box($n) { @($j.Values | Where-Object { $_['displayName'] -eq $n })[0] }
-Check ($t -match 'saved=Saved\. Sending it to Pat' -and $t -match 'sent=.*Sent to Pat page=PeoplePage' -and $annAtA -eq 'Judge') 'a save is sent by itself, and the colleague has it at their next sync' $annAtA
+Check ($t -match 'saved=Saved\. Not on the shared folder yet' -and $t -match 'sent=.*Sent to the shared folder\. Pat gets it.*page=PeoplePage' -and $annAtA -eq 'Judge') 'a save is sent by itself, and the colleague has it at their next sync' $annAtA
 Check ($t -match 'new=Sync.*There are changes to look at\. Press Sync\. page=PeoplePage' -and $t -match 'list=1 change to look at apply Sync') 'automatic sync off: the window only says that there is something to look at'
 Check ($t -match 'auto=.*1 contact updated from Pat old=True' -and (Box 'Bob Ray')['jobTitle'] -eq 'Clerk') 'automatic sync on: a small update comes in by itself'
 Check ($t -match 'heldlist=1 delete needs your decision' -and $t -match 'alert=Pat deleted 1 contact\. Your copy stays' -and (Box 'Cy Fox')) 'automatic sync on: a delete by the colleague waits and is shown'
 Check ($t -match 'queued=True BusyPage' -and $t -match 'afterqueue=PeoplePage .*Saved' -and $t -notmatch 'A sync is running') 'saving while a quiet sync runs just waits for it'
+Check ($t -match 'sending=Visible Sending your changes to the shared folder\.\.\. full=False' -and $t -match 'donebar=Your changes are on the shared folder 100') 'the bar stays unfinished until the upload is done, then says so'
+Check ($t -match 'bar=Visible Not on the shared folder yet 10 Try now' -and $t -match 'ask=Close before it is sent\?') 'sending failed: the bar stays unfinished, and closing asks first'
 Check ($t -match 'watcher=True') 'the background watcher is started again when it stops'
-Check ($t -match 'waits=True' -and $t -match 'back=.*Sent to Pat unsent=True') 'the connection is back: what could not be sent goes out at once'
+Check ($t -match 'waits=True' -and $t -match 'back=.*Sent to the shared folder.* unsent=True') 'the connection is back: what could not be sent goes out at once'
 Check ($t -match 'offline=.*not sent to Pat yet.* again=True' -and $last -eq 'Lord') 'sending failed: the person is told, and it still goes out later' $last
 if ($fail) { Write-Host $t; Write-Host ([IO.File]::ReadAllText((Join-Path $w.dirA 'err.txt'))) }
 "$pass passed, $fail failed"; if ($fail) { exit 1 }

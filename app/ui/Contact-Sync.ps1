@@ -18,7 +18,8 @@ $ui = @{}; foreach ($n in [regex]::Matches([IO.File]::ReadAllText((Join-Path $PS
 $S = @{ Peers = @(); Group = @(); Bad = @(); PeerLastWho = ''; Fresh = $null; FreshAt = [datetime]::MinValue; FreshBad = $false; ViewStamp = ''; Cfg = $null; Store = $null; View = $null; Choices = [ordered]@{}; Proc = $null; Out = ''; Done = $null; Started = $null; Page = 'MainPage'; RestoreKeys = @{}; Loading = $false; Frame = $null; Answer = $false; Leave = $false; People = $null; Shares = @{}; Edit = $null; AutoName = ''; PeopleDone = $null; From = ''; Told = $false
   Watch = $null; Seen = $null; Want = $false; Send = $false; Look = $false; Auto = $false; New = $false; Quiet = $null; QuietMode = ''; QuietAt = $null; Queue = $null; NotBefore = [datetime]::MinValue; Fails = 0; FailedAt = [datetime]::MaxValue; LookKey = ''; HeldKey = ''; Stale = $false; PeopleOld = $false; Shared = $false
   Checking = $false; GoneId = ''; FailKey = ''; AutoKnown = $false; Peek = $null; PeekOut = ''; PeekName = ''; Gone = ''
-  Pending = @{ deletes = @(); missing = @(); sent = @() }; DelChoices = [ordered]@{}; KnownDeletes = $null; Health = $null; Issues = @(); Task = $null; TaskAt = [datetime]::MinValue; ToldIssue = ''; WatchAt = [datetime]::MinValue; WatchNext = [datetime]::MinValue; WatchTries = 0; Beat = $null; ErrTries = 0; HealthAt = [datetime]::MinValue; PeerLast = ''; Icon = $null }
+  Pending = @{ deletes = @(); missing = @(); sent = @() }; DelChoices = [ordered]@{}; KnownDeletes = $null; Health = $null; Issues = @(); Task = $null; TaskAt = [datetime]::MinValue; ToldIssue = ''; WatchAt = [datetime]::MinValue; WatchNext = [datetime]::MinValue; WatchTries = 0; Beat = $null; ErrTries = 0; HealthAt = [datetime]::MinValue; PeerLast = ''; Icon = $null
+  SentAt = [datetime]::MinValue; SendFirst = $false; Left = 0 }
 
 # ---------------------------------------------------------------- settings
 function Find-Config { $p = Join-Path $AppDir 'config.json'; $o = Join-Path $AppDir '..\config.json'; if (-not (Test-Path $p) -and (Test-Path $o)) { $o } else { $p } }
@@ -41,20 +42,48 @@ function Test-Group { $S.Peers.Count -gt 1 }
 function Get-Colleague { if (Test-Group) { 'your group' } else { Get-Name ([string]$S.Peers[0]) } }
 function Format-Said([string]$T) { [regex]::Replace($T, '(^|[.!?:]\s+|\n)your group', '$1Your group') }      # at the start of a sentence
 function Format-Who([string]$T) { foreach ($p in @($S.Peers | Sort-Object Length -Descending)) { $T = [regex]::Replace($T, '(?<![\w.@-])' + [regex]::Escape($p) + '(?![\w-])', (Get-Name $p).Replace('$', '$$'), 'IgnoreCase') }; $T }      # addresses in what the engine says -> names
+# Where the files are exchanged, in words
+function Get-Place { if ($S.Cfg -and $S.Cfg['exchangeDir']) { 'the shared folder' } else { 'SharePoint' } }
+# How far the running sync is (PeerEngine writes it), as a part of the whole. It is full only when the upload has been accepted.
+$StageAt = @(10, 20, 40, 55, 70, 85)
+function Read-Stage { $n = 0; if ($S.Store) { try { [void][int]::TryParse([IO.File]::ReadAllText((Join-Path $S.Store.Root 'progress.txt')), [ref]$n) } catch {} }; $StageAt[[Math]::Max(0, [Math]::Min(5, $n))] }
+# The strip above the buttons: is what I saved already where the others can fetch it?
+function Set-SendBar([string]$Title, [string]$Sub, [int]$Value, [string]$Color, [string]$Back, [string]$Button = '') {
+  if ($ui.SendTitle.Text -cne $Title) { $ui.SendTitle.Text = $Title; Invoke-ReadAloud $ui.SendTitle }; if ($ui.SendSub.Text -cne $Sub) { $ui.SendSub.Text = $Sub }
+  $ui.SendProgress.Value = $Value; $ui.SendProgress.Foreground = $Color; $ui.SendBar.Background = $Back
+  $ui.SendNowBtn.Content = $Button; $ui.SendNowBtn.Visibility = $(if ($Button) { 'Visible' } else { 'Collapsed' }); $ui.SendBar.Visibility = 'Visible'
+}
+function Read-Left { $n = 0; if ($S.Store) { try { [void][int]::TryParse([IO.File]::ReadAllText((Join-Path $S.Store.Root 'notsent.txt')), [ref]$n) } catch {} }; $n }
+function Update-SendBar { Set-SendState; $ui.Toasts.Margin = New-Object Windows.Thickness 0, 0, 32, $(if ($ui.SendBar.Visibility -eq 'Visible') { 188 } else { 92 }) }      # messages never cover the bar
+function Set-SendState {
+  if (-not $S.Cfg -or $S.Page -in 'BusyPage', 'SignInPage', 'SetupPage') { $ui.SendBar.Visibility = 'Collapsed'; return }
+  $S.Left = Read-Left; $peer = Get-Colleague; $place = Get-Place; $they = if (Test-Group) { 'The others get' } else { "$peer gets" }
+  if ($S.Send -and $S.NotBefore -eq [datetime]::MaxValue) { Set-SendBar "Not on $place yet: you need to sign in again" "Saved in your Outlook only. $they nothing until you sign in." 10 '#B77900' '#FFF7E3' 'Sign in' }
+  elseif ($S.Send -and -not ($S.Quiet -and $S.QuietMode -in 'send', 'auto') -and $S.NotBefore -gt (Get-Date).AddSeconds(20)) {
+    $why = if ($S.Fails -and $S.Health -and $S.Health.failKind) { (Format-Failure $S.Health.failKind).Replace(' It tries again by itself.', '') + ' ' } else { '' }
+    Set-SendBar "Not on $place yet" "Saved in your Outlook only. $($why)Next try at $($S.NotBefore.ToString('HH:mm'))." 10 '#B77900' '#FFF7E3' 'Try now' }
+  elseif ($S.Send) {
+    $on = $S.Quiet -and $S.QuietMode -in 'send', 'auto'
+    Set-SendBar "Sending your changes to $place..." "Saved in your Outlook. $(if (Test-Group) { 'The others' } else { $peer }) cannot see it yet: wait until this bar is full." $(if ($on) { Read-Stage } else { 5 }) '#0F5EA8' '#EEF5FC' }
+  elseif ($S.Left) { Set-SendBar "$(Get-Plural $S.Left 'shared contact') not on $place yet" "A question on the Sync page may be waiting for your answer, or Outlook did not accept a change. $they nothing of $(if ($S.Left -eq 1) { 'it' } else { 'them' }) until that is solved." 70 '#B77900' '#FFF7E3' 'Show me' }
+  elseif (((Get-Date) - $S.SentAt).TotalSeconds -lt 60) { Set-SendBar "Your changes are on $place" "Uploaded at $($S.SentAt.ToString('HH:mm')). $they them at the next sync on $(if (Test-Group) { 'their PCs' } else { 'their PC' }), not instantly." 100 '#1B7F4B' '#EAF6EF' }
+  else { $ui.SendBar.Visibility = 'Collapsed' }
+}
 function Show-Page([string]$Name) {
   foreach ($p in 'MainPage', 'BusyPage', 'SignInPage', 'SetupPage', 'RestorePage', 'PeoplePage', 'EditPage', 'DeletesPage', 'ActivityPage') { $ui[$p].Visibility = $(if ($p -eq $Name) { 'Visible' } else { 'Collapsed' }) }
-  $S.Page = $Name; $ui.PrimaryBtn.Visibility = 'Visible'; $ui.PrimaryBtn.IsDefault = ($Name -notin 'PeoplePage', 'DeletesPage'); $ui.Footer.Visibility = $(if ($Name -in 'MainPage', 'RestorePage', 'PeoplePage', 'EditPage', 'DeletesPage', 'ActivityPage') { 'Visible' } else { 'Collapsed' })
+  $S.Page = $Name; Update-SendBar; $ui.PrimaryBtn.Visibility = 'Visible'; $ui.PrimaryBtn.IsDefault = ($Name -notin 'PeoplePage', 'DeletesPage'); $ui.Footer.Visibility = $(if ($Name -in 'MainPage', 'RestorePage', 'PeoplePage', 'EditPage', 'DeletesPage', 'ActivityPage') { 'Visible' } else { 'Collapsed' })
   $free = $Name -notin 'BusyPage', 'SignInPage'; $ui.NavPanel.IsEnabled = $free; $ui.AutoBox.IsEnabled = $free; $ui.NavPanel.Visibility = $ui.AutoPanel.Visibility = $(if ($S.Cfg) { 'Visible' } else { 'Collapsed' })
   if ($free) { foreach ($k in @{ HomeBtn = 'MainPage'; PeopleBtn = 'PeoplePage'; RestoreBtn = 'RestorePage'; DeletesBtn = 'DeletesPage'; ActivityBtn = 'ActivityPage'; SettingsBtn = 'SetupPage' }.GetEnumerator()) { $ui[$k.Key].Tag = $(if ($k.Value -eq $Name -or ($k.Value -eq 'PeoplePage' -and $Name -eq 'EditPage')) { 'on' } else { '' }) } }
 }
 
 # ---------------------------------------------------------------- running the engine without freezing the window
 function Start-Engine([string]$Script, [string]$Arguments, [string]$Text, [scriptblock]$Done) {
-  $ui.BusyText.Text = $Text; $ui.BusySub.Text = ''; $ui.Toasts.Children.Clear(); Show-Page 'BusyPage'
-  if ($S.Quiet) { $S.Queue = @($Script, $Arguments, $Done) } else { Invoke-Engine $Script $Arguments $Done }      # one at a time: a quiet sync finishes first
+  $ui.BusyText.Text = $Text; $ui.BusySub.Text = ''; $ui.BusyBar.IsIndeterminate = $true; $ui.Toasts.Children.Clear(); Show-Page 'BusyPage'
+  if ($S.Quiet) { $ui.BusySub.Text = 'Finishing a background sync first...'; $S.Queue = @($Script, $Arguments, $Done) } else { Invoke-Engine $Script $Arguments $Done }      # one at a time: a quiet sync finishes first
 }
 function Invoke-Engine([string]$Script, [string]$Arguments, [scriptblock]$Done) {
   $S.Out = New-OutputFile
+  [IO.File]::Delete((Join-Path $S.Store.Root 'progress.txt')); $ui.BusySub.Text = ''
   $S.Done = $Done; $S.Started = (Get-Date).ToUniversalTime(); $S.Proc = Start-Captured $Script $Arguments $S.Out; $timer.Start()
 }
 function New-OutputFile { Join-Path ([IO.Path]::GetTempPath()) "contact-sync-$([guid]::NewGuid().ToString('n')).txt" }
@@ -69,7 +98,7 @@ $timer.add_Tick({
   $o = Read-Output
   if ($o -match 'Type this code:\s+(\S+)' -and $o -notmatch '\[OK\]') { if ($S.Page -ne 'SignInPage') { $ui.Code.Text = $Matches[1]; Show-Page 'SignInPage'; [void]$win.Activate() } }
   elseif ($S.Page -eq 'SignInPage') { Show-Page 'BusyPage' }
-  $st = @([regex]::Matches($o, '(?m)^\[(\d)/5\]')); if ($st.Count) { $ui.BusySub.Text = @('', 'Reading your contacts from Outlook', "Reading $(Get-Colleague)'s shared contacts", 'Comparing', 'Updating', 'Sending your shared contacts')[[int]$st[-1].Groups[1].Value] }
+  $st = @([regex]::Matches($o, '(?m)^\[(\d)/5\]')); if ($st.Count) { $ui.BusySub.Text = @('', 'Reading your contacts from Outlook', "Reading $(Get-Colleague)'s shared contacts", 'Comparing', 'Updating', "Sending your shared contacts to $(Get-Place)")[[int]$st[-1].Groups[1].Value]; $ui.BusyBar.IsIndeterminate = $false; $ui.BusyBar.Value = $StageAt[[Math]::Min(5, [int]$st[-1].Groups[1].Value)] }
   if (-not $S.Proc.HasExited) { if ($S.Page -eq 'BusyPage' -and ((Get-Date).ToUniversalTime() - $S.Started).TotalMinutes -gt 3) { $ui.BusySub.Text = 'This takes longer than usual, probably because of a slow connection. You can keep waiting, or close the window and try again later: nothing gets lost.' }; return }
   $timer.Stop(); $o = Read-Output; $code = $S.Proc.ExitCode; $S.Proc.Dispose(); $S.Proc = $null; try { [IO.File]::Delete($S.Out) } catch {}
   try { & $S.Done $code $o } catch { Show-Page 'MainPage'; Show-Message 'bad' 'Something went wrong' $_.Exception.Message }
@@ -87,6 +116,8 @@ function Show-Message([string]$Kind, [string]$Head, [string]$Sub = '') {
 }
 # A short message in the corner that goes away by itself (it waits while the mouse is on it). Only for confirmations: a problem stays until it is closed.
 $Motion = [Windows.SystemParameters]::ClientAreaAnimation
+# read aloud by screen readers; older .NET does not have it
+function Invoke-ReadAloud($E) { try { [Windows.Automation.AutomationProperties]::SetLiveSetting($E, 'Polite'); [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($E).RaiseAutomationEvent('LiveRegionChanged') } catch {} }
 function Show-Toast([string]$Kind, [string]$Text) {
   while ($ui.Toasts.Children.Count -ge 3) { $ui.Toasts.Children.RemoveAt(0) }
   $g = New-Object Windows.Controls.Grid; $g.Margin = '0,10,0,0'
@@ -97,7 +128,7 @@ function Show-Toast([string]$Kind, [string]$Text) {
   [Windows.Automation.AutomationProperties]::SetName($x, 'Close this message'); [Windows.Controls.DockPanel]::SetDock($x, 'Right'); [void]$d.Children.Add($x)
   $t_ = New-Text $Text 14 'White'; $t_.VerticalAlignment = 'Center'; [void]$d.Children.Add($t_); [void]$ui.Toasts.Children.Add($g)
   if ($Motion) { $a = New-Object Windows.Media.Animation.DoubleAnimation 0, 1, ([Windows.Duration][TimeSpan]::FromMilliseconds(180)); $g.BeginAnimation([Windows.UIElement]::OpacityProperty, $a) }
-  try { [Windows.Automation.AutomationProperties]::SetLiveSetting($t_, 'Polite'); [Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($t_).RaiseAutomationEvent('LiveRegionChanged') } catch {}      # read aloud by screen readers; older .NET does not have it
+  Invoke-ReadAloud $t_
   if ($Kind -ne 'bad') { $k = New-Object Windows.Threading.DispatcherTimer; $k.Interval = [TimeSpan]::FromSeconds(6); $k.Tag = $g; $k.add_Tick({ if ($this.Tag.IsMouseOver) { return }; $this.Stop(); $ui.Toasts.Children.Remove($this.Tag) }); $k.Start() }
 }
 $Verbs = @{ create = @('Add', '#1B7F4B', '#E4F4EA'); edit = @('Update', '#0B4A86', '#E4EEF8'); delete = @('Delete', '#A61B1B', '#FCE8E7'); link = @('Link', '#3D4856', '#EBEEF2'); share = @('Share', '#1B7F4B', '#E4F4EA'); unshare = @('Stop sharing', '#7A4F00', '#FFF1CC'); kept = @('Keep', '#7A4F00', '#FFF1CC') }
@@ -154,12 +185,20 @@ function Update-Header([switch]$Cached) {      # -Cached: asking Windows about i
   if (-not $S.Cfg) { $ui.Who.Text = 'Contact Sync'; $ui.LastSync.Text = ''; return }
   $ui.Who.Text = Join-Names (@('You') + @($S.Peers | ForEach-Object { Get-Name $_ })); $ui.Who.ToolTip = $ui.Who.Text
   $ui.LastSync.Text = if ((Test-Group) -and $S.View -and @($S.View['people']).Count) {
-    $never = @($S.View.people | Where-Object { $_ -and $_.state -eq 'none' } | ForEach-Object { Get-Name $_.who }); $(if ($never.Count) { "$(Join-Names $never) $(if ($never.Count -eq 1) { 'has' } else { 'have' }) not synced yet." } elseif ($S.View['peerLastSync']) { "Everybody has synced. Longest ago: $(Get-Name $S.View.peerLastWho), $(Get-Ago $S.View.peerLastSync)." } else { [string]$S.Cfg['me'] })
-  } elseif ($S.View -and $S.View['peerLastSync']) { "$(Get-Colleague) last synced $(Get-Ago $S.View.peerLastSync)." } elseif ($S.View -and $S.View.status -eq 'ok') { "$(Get-Colleague) has not synced yet." } else { [string]$S.Cfg['me'] }
+    $never = @($S.View.people | Where-Object { $_ -and $_.state -eq 'none' } | ForEach-Object { Get-Name $_.who }); $(if ($never.Count) { "$(Join-Names $never) $(if ($never.Count -eq 1) { 'has' } else { 'have' }) not synced yet." } elseif ($S.View['peerLastSync']) { "Oldest shared file: $(Get-Name $S.View.peerLastWho)'s, updated $(Get-Ago $S.View.peerLastSync)." } else { [string]$S.Cfg['me'] })
+  } elseif ($S.View -and $S.View['peerLastSync']) { "$(Get-Colleague)'s shared file was updated $(Get-Ago $S.View.peerLastSync)." } elseif ($S.View -and $S.View.status -eq 'ok') { "$(Get-Colleague) has not synced yet." } else { [string]$S.Cfg['me'] }
+  $got = Get-Receipt; if ($got) { $ui.LastSync.Text += "`n$got" }
   if ($S.Checking) { $ui.LastSync.Text = 'Checking Outlook for changes...' }
   if (-not $Cached) { $S.Auto = [bool](Get-AutoSync); $S.AutoKnown = $true }
   $S.Loading = $true; $ui.AutoBox.IsChecked = $S.Auto; $S.Loading = $false
-  $ui.AutoHint.Text = if ($ui.AutoBox.IsChecked) { 'About once a minute while this window is open, otherwise every 3 hours. Deletes and anything unusual wait for you.' } else { 'Off: what you save here is sent. Everything else waits until you sync.' }
+  $ui.AutoHint.Text = if ($ui.AutoBox.IsChecked) { 'Not instant. While this window is open: your colleagues are checked about once a minute, your own Outlook every 5 minutes. Closed: every 3 hours. Deletes and anything unusual wait for you.' } else { 'Off: what you save here is sent. Everything else waits until you sync.' }
+}
+# Who has really received what I last sent (each colleague's file says what their PC took in)
+function Get-Receipt {
+  $S.Left = Read-Left
+  if ($S.Send -or $S.Left -or ($S.View -and -not $S.View['applied'] -and @($S.View['changes'] | Where-Object { $_.dir -eq 'out' }).Count)) { return '' }
+  $g = @($S.Group | Where-Object { $_ }); $no = @($g | Where-Object { $_['got'] -eq 'no' } | ForEach-Object { Get-Name $_.who }); $del = @($g | Where-Object { $_['got'] -eq 'delete' } | ForEach-Object { Get-Name $_.who })
+  if ($no.Count) { "$(Join-Names $no) $(if ($no.Count -eq 1) { 'does' } else { 'do' }) not have all your latest changes yet." } elseif ($del.Count) { "$(Join-Names $del) $(if ($del.Count -eq 1) { 'has' } else { 'have' }) not acted on your delete yet." } elseif ($S.Peers.Count -and @($g | Where-Object { $_['got'] -eq 'yes' }).Count -eq $S.Peers.Count) { "$(if (Test-Group) { 'Everybody has' } else { "$(Get-Colleague) has" }) what you last sent." } else { '' }
 }
 function Get-Questions($V = $S.View) { if (-not $V) { return 0 }; $a = $V.attention; @($a.conflicts).Count + @($a.duplicates).Count }
 function Update-Buttons {
@@ -176,7 +215,8 @@ function Show-View {
   if (-not $v) { Show-Message '' 'Ready when you are' "Contact Sync compares your shared contacts with $(if ($group) { 'those of your group' } else { "$peer's" }) and shows you every change before it is made."; Add-PendingCard; Show-Home; return }
   $done = [bool]$v.applied; $ch = @($v.changes); $q = Get-Questions
   $del = @($ch | Where-Object { $_.kind -eq 'delete' }).Count
-  if ($v.status -eq 'errors') { Show-Message 'warn' "Done, except for $(@($v.failed).Count) contact(s)" ("Everything else was synced. These are tried again next time:`n" + ((@($v.failed) | ForEach-Object { ([string]$_).Trim() }) -join "`n")) }
+  if ($v['notUploaded']) { Show-Message 'warn' "Your Outlook is updated, but nothing was sent to $(Get-Place) yet" 'Sending is tried again by itself. The bar below shows when it has worked.' }
+  elseif ($v.status -eq 'errors') { Show-Message 'warn' "Done, except for $(@($v.failed).Count) contact(s)" ("Everything else was synced. These are tried again next time:`n" + ((@($v.failed) | ForEach-Object { ([string]$_).Trim() }) -join "`n")) }
   elseif ($v.status -eq 'peer-snapshot-old') { Show-Message 'warn' "$bad's file is older than the one you had" "Someone may have restored an old version on SharePoint, so it was not used. Ask $bad to sync once; that repairs it.$(if ($v['partial']) { ' Everybody else was looked at as usual.' })" }
   elseif ($v.status -ne 'ok') { Show-Message 'warn' $(if ($v.status -eq 'plan-changed') { 'The list has changed' } else { 'Not everything could be done' }) (Format-Who ([string]$v.message)) }
   elseif ($done) { Show-Message 'good' $(if ($q) { 'Done, with something left for you' } else { "You're all set" }) $(if ($q) { "$q thing$(if ($q -ne 1) { 's' }) below still need your answer." } else { "$peer gets your changes the next time they sync." }) }
@@ -207,9 +247,13 @@ function Show-View {
   if ($shown -gt $max) { [void]$ui.Body.Children.Add((New-Text "... and $($shown - $max) more. The full log (Activity page) has all of them." 14 '#556170')) }
   Show-Home; $ui.MainPage.ScrollToTop()
 }
+# Outlook was changed but the upload did not work: it is owed
+function Set-Owed { $S.Send = $true; $S.Fails = 1; $S.FailedAt = (Get-Date).ToUniversalTime(); $S.NotBefore = (Get-Date).AddMinutes(1); $S.HealthAt = [datetime]::MinValue; Set-Unsent; Start-Watcher }
 function Complete-Run([int]$Code, [string]$Output) {
   $v = Get-StoreJson $S.Store 'reports/preview.json'
-  if ($Code -eq 0 -and $v -and ([datetime]$v.generated).ToUniversalTime() -ge $S.Started.AddSeconds(-2) -and $v.status -ne 'interrupted') { $S.LookKey = Get-ViewKey $v; if ($S.NotBefore -eq [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue }; if ($v.applied) { $S.Send = $false }; Start-Watcher; Set-Pending $v; $S.View = $v; Show-View; if ($v.applied) { Reset-People }; if ($v.applied -and $v.status -eq 'ok') { $n = @($v.changes).Count; Show-Toast 'good' $(if ($n) { "$n change$(if ($n -ne 1) { 's' }) made" } else { 'Nothing had to change' }) }; return }
+  $new = $v -and ([datetime]$v.generated).ToUniversalTime() -ge $S.Started.AddSeconds(-2)
+  if ($new -and $v['notUploaded']) { Set-Owed; Set-Pending $v; $S.View = $v; Show-View; Reset-People; return }
+  if ($Code -eq 0 -and $new -and $v.status -ne 'interrupted') { $S.LookKey = Get-ViewKey $v; if ($S.NotBefore -eq [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue }; if ($v.applied) { $S.Send = $false; if (-not (Read-Left) -and @($v.changes | Where-Object { $_.dir -eq 'out' }).Count) { $S.SentAt = Get-Date } }; Start-Watcher; Set-Pending $v; $S.View = $v; Show-View; if ($v.applied) { Reset-People }; if ($v.applied -and $v.status -eq 'ok') { $n = @($v.changes).Count; Show-Toast 'good' $(if ($n) { "$n change$(if ($n -ne 1) { 's' }) made" } else { 'Nothing had to change' }) }; return }
   $S.View = $null; Show-View; $S.HealthAt = [datetime]::MinValue
   $err = if ($Output -match '(?m)^ERROR: (.+?)\s*$') { $Matches[1] } elseif ($Output -match 'switched OFF') { 'Syncing is switched off on this PC ("enabled" is false in data\control.json).' } elseif ($Output -match 'Another run is active') { 'A sync is already running, probably the automatic one. Try again in a minute.' } else { 'It stopped without saying why. Press Activity for details, or try again.' }
   Show-Message 'bad' 'That did not work' "$err`nNothing is lost: the next sync picks up where this one stopped."
@@ -292,9 +336,9 @@ function Update-PeopleList {
 }
 function Update-PeopleCount {
   if (-not $S.People) { return }; $list = $ui.PeopleList.Items
-  $ui.PeopleCount.Text = "$(Get-Plural $list.Count 'contact')$(if ($list.Count -ne $S.People.Count) { " of $($S.People.Count)" }), $(@($S.People.Values | Where-Object { $_.shared }).Count) shared$(if ($S.Fresh) { '. Checking Outlook for changes...' })"
+  $ui.PeopleCount.Text = "$(Get-Plural $list.Count 'contact')$(if ($list.Count -ne $S.People.Count) { " of $($S.People.Count)" }), $(@($S.People.Values | Where-Object { $_.shared }).Count) shared$(if ($S.Shares.Count) { ". $($S.Shares.Count) $(if ($S.Shares.Count -eq 1) { 'switch' } else { 'switches' }) not saved yet: press Save" })$(if ($S.Fresh) { '. Checking Outlook for changes...' })"
 }
-function Update-PeopleButtons { $n = $S.Shares.Count; $ui.SecondaryBtn.Visibility = $(if ($S.People) { 'Visible' } else { 'Collapsed' }); $ui.PrimaryBtn.IsEnabled = [bool]$S.People
+function Update-PeopleButtons { Update-PeopleCount; $n = $S.Shares.Count; $ui.SecondaryBtn.Visibility = $(if ($S.People) { 'Visible' } else { 'Collapsed' }); $ui.PrimaryBtn.IsEnabled = [bool]$S.People
   if ($n) { $ui.SecondaryBtn.Content = 'Undo'; $ui.PrimaryBtn.Content = "Save $(Get-Plural $n 'change')"; $ui.PrimaryBtn.Tag = 'share' } else { $ui.SecondaryBtn.Content = 'Refresh'; $ui.PrimaryBtn.Content = 'New contact'; $ui.PrimaryBtn.Tag = 'new' } }
 function Undo-Shares { foreach ($k in @($S.Shares.Keys)) { if ($S.People -and $S.People.ContainsKey($k)) { $S.People[$k].shared = -not $S.Shares[$k] } }; $S.Shares.Clear(); Show-People }
 # Send one request to the tool that writes to Outlook, then update the list with what it says. $Done gets the result; a failure keeps the page as it is.
@@ -306,9 +350,9 @@ function Start-PeopleChange($Change, [string]$Text, [scriptblock]$Done) {
     if ($c -ne 0 -or -not (Test-Path -LiteralPath $r)) { $m = Get-RunError $o; if ($S.From -eq 'EditPage') { Show-Page 'EditPage'; Update-EditButtons; Show-EditError $m } else { Show-People; Show-Toast 'bad' $m }; return }
     $j = [IO.File]::ReadAllText($r) | ConvertFrom-Json; [IO.File]::Delete($r)
     foreach ($p in @($j.rows)) { if ($p) { $S.People[$p.id] = $p; $S.Shares.Remove($p.id) } }; foreach ($k in @($j.removed)) { if ($k) { $S.People.Remove($k); $S.Shares.Remove($k) } }
-    $S.Edit = $null; if ($S.Shared -and (Test-Armed)) { $S.Send = $true; Set-Unsent; if ($S.NotBefore -ne [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue; $S.Fails = 0 } }; Show-People; if ($S.PeopleOld) { Start-Fresh }; & $S.PeopleDone $j }
+    $S.Edit = $null; if ($S.Shared -and (Test-Armed)) { $S.Send = $true; $S.SentAt = [datetime]::MinValue; Set-Unsent; if ($S.NotBefore -ne [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue; $S.Fails = 0 } }; Show-People; if ($S.PeopleOld) { Start-Fresh }; & $S.PeopleDone $j }
 }
-function Get-SendNote { if ($S.Send) { " Sending it to $(Get-Colleague)..." } else { $(if (Test-Group) { ' The others get it after you and they sync.' } else { " $(Get-Colleague) gets it after you both sync." }) } }
+function Get-SendNote { if ($S.Send) { " Not on $(Get-Place) yet: see the bar below." } else { $(if (Test-Group) { ' The others get it after you and they sync.' } else { " $(Get-Colleague) gets it after you both sync." }) } }
 function Save-Shares { $l = @(foreach ($k in $S.Shares.Keys) { @{ id = $k; name = $S.People[$k].name; on = [bool]$S.Shares[$k] } })
   Start-PeopleChange @{ op = 'share'; items = $l } 'Saving...' { param($j) $bad = @($j.failed | Where-Object { $_ }); $n = @($j.rows).Count; if ($n) { Show-Toast 'good' "$(Get-Plural $n 'change') saved.$(Get-SendNote)" }; if ($bad.Count) { Show-Toast 'bad' ("Not saved:`n" + (@($bad | Select-Object -First 5) -join "`n")) } } }
 
@@ -362,7 +406,7 @@ function Remove-Person {
 # A delete made by the colleague never happens by itself: it waits here. Also here: contacts that vanished on my side, and my own deletes the colleague has not answered.
 function Set-Pending($V) {
   if ($V) { $S.Group = @($V['people'] | Where-Object { $_ }); $S.Bad = @($V['bad'] | Where-Object { $_ }); if ($V['peerLastWho']) { $S.PeerLastWho = $V.peerLastWho } }
-  if (-not $V -or ($V.status -notin 'ok', 'errors', 'needs-approval', 'plan-changed' -and -not $V['partial'])) { return }      # without a readable file from the colleague nothing is known
+  if (-not $V -or ($V.status -notin 'ok', 'errors', 'needs-approval', 'plan-changed' -and -not $V['partial'] -and -not $V['notUploaded'])) { return }      # without a readable file from the colleague nothing is known
   $n = Get-PendingCount; $S.Pending = @{ deletes = @($V.attention.deletes | Where-Object { $_ }); missing = @($V.attention.missing | Where-Object { $_ }); sent = @($V['sentDeletes'] | Where-Object { $_ }) }; if ($V['peerLastSync']) { $S.PeerLast = $V.peerLastSync }
   $keys = @(@($S.Pending.deletes | ForEach-Object { "delete:$($_.sid)" }) + @($S.Pending.missing | ForEach-Object { "missing:$($_.sid)" })); foreach ($k in @($S.DelChoices.Keys)) { if ($keys -notcontains $k) { $S.DelChoices.Remove($k) } }
   if ($n -ne (Get-PendingCount) -and $S.View) { $S.Stale = $true }; Update-Badges
@@ -415,11 +459,12 @@ function Start-Deletes {
   foreach ($k in @($S.DelChoices.Keys)) { Set-PeerDecision $S.Store $k $S.DelChoices[$k] }
   Start-Engine $Engine "-Config `"$(Find-Config)`" -DataDir `"$($S.Store.Root)`" -Live -DeletesOnly" 'Making the changes...' { param($c, $o)
     $v = Get-StoreJson $S.Store 'reports/preview.json'; $S.HealthAt = [datetime]::MinValue
+    if ($v -and $v['notUploaded'] -and ([datetime]$v.generated).ToUniversalTime() -ge $S.Started.AddSeconds(-2)) { $S.DelChoices.Clear(); Reset-People; Set-Owed; $S.View = $null; Set-Pending $v; $S.Stale = $true; Show-Deletes; Show-Toast 'warn' "Your Outlook is updated, but it was not sent to $(Get-Place) yet. It is tried again."; return }
     if ($c -ne 0 -or -not $v -or -not $v['deletesOnly'] -or ([datetime]$v.generated).ToUniversalTime() -lt $S.Started.AddSeconds(-2) -or -not $v.applied -or ($v.status -like 'peer-snapshot*' -and -not $v['partial'])) {
       foreach ($k in @($S.DelChoices.Keys)) { Set-PeerDecision $S.Store $k '' }      # nothing may be deleted later on, unseen
       Show-Deletes; Show-Toast 'bad' "Not done: $(if ($c -ne 0) { Get-RunError $o } elseif ($o -match 'Another run is active') { 'a sync is running, probably the automatic one. Try again in a minute.' } else { [string]$v.message })`nYour choices are still here." ; return
     }
-    $n = $S.DelChoices.Count; $bad = @($v.failed).Count; $S.DelChoices.Clear(); Reset-People; $S.Look = $true; if ($S.View -and -not $S.View.applied) { $S.View = $null }; Set-Pending $v; $S.Stale = $true; Show-Deletes
+    $n = $S.DelChoices.Count; $bad = @($v.failed).Count; $S.DelChoices.Clear(); $S.Send = $false; if (-not (Read-Left)) { $S.SentAt = Get-Date }; Reset-People; $S.Look = $true; if ($S.View -and -not $S.View.applied) { $S.View = $null }; Set-Pending $v; $S.Stale = $true; Show-Deletes
     if ($bad) { Show-Toast 'bad' "$(Get-Plural $bad 'contact') could not be changed. They are still listed here; please try again." } else { Show-Toast 'good' "Done: $(Get-Plural $n 'decision') carried out. Restore contacts can bring back what was deleted." }
   }
 }
@@ -461,11 +506,12 @@ function Write-ActivityPage {
   $cards = @(if (@($S.Issues).Count) { $S.Issues } elseif ($h.fails) { @{ level = 'warn'; title = 'The last try did not work'; text = (Format-Failure $h.failKind) } } elseif ($h.count) { @{ level = 'good'; title = 'Everything is working'; text = '' } } else { @{ level = ''; title = 'Nothing has happened yet'; text = 'Press Sync, then Check for changes.' } })
   foreach ($i in $cards) { $c = New-Card; $c.Background = $Looks[$i.level][0]; $c.BorderBrush = $Looks[$i.level][1]; $d = New-Object Windows.Controls.DockPanel; $c.Child = $d; [void]$d.Children.Add((New-Dot $i.level)); $p = New-Object Windows.Controls.StackPanel; [void]$d.Children.Add($p); [void]$p.Children.Add((New-Text $i.title 16 -Bold)); if ($i.text) { $x = New-Text $i.text 14 '#3D4856'; $x.Margin = '0,3,0,0'; [void]$p.Children.Add($x) }; [void]$B_.Children.Add($c) }
   $c = New-Card; $c.Padding = '22,11'; [void]$B_.Children.Add($c); $p = $c.Child; Read-Beat
-  Add-Fact $p 'Last sync or check that worked' (Format-When $h.lastOk); if (Test-Group) { foreach ($q in $S.Peers) { $i = @($S.Group | Where-Object { $_.who -eq $q })[0]; Add-Fact $p "$(Get-Name $q) last synced" $(if (-not $i) { 'Not known yet' } elseif ($i.last) { Format-When $i.last } elseif ($i.state -eq 'none') { 'Not yet' } else { 'File cannot be read' }) } }
-  else { Add-Fact $p "$peer last synced" $(if ($S.PeerLast) { Format-When $S.PeerLast } else { 'Not known yet' }) }
+  Add-Fact $p 'Last sync or check that worked' (Format-When $h.lastOk); if (Test-Group) { foreach ($q in $S.Peers) { $i = @($S.Group | Where-Object { $_.who -eq $q })[0]; Add-Fact $p "$(Get-Name $q)'s file updated" $(if (-not $i) { 'Not known yet' } elseif ($i.last) { Format-When $i.last } elseif ($i.state -eq 'none') { 'Not yet' } else { 'File cannot be read' }) } }
+  else { Add-Fact $p "$peer's file updated" $(if ($S.PeerLast) { Format-When $S.PeerLast } else { 'Not known yet' }) }
+  $got = Get-Receipt; Add-Fact $p 'What you sent' $(if ($got) { $got } elseif ($S.Send -or $S.Left) { "Not all on $(Get-Place) yet" } else { 'Not known whether they have arrived' })
   Add-Fact $p 'While this window is open' $(if (-not $S.Watch) { 'Starts after your first check' } elseif ($S.Beat -and $S.Beat['ok']) { "Watching for changes, last look $((Format-When $S.Beat.at) -replace '^Today, ', 'at ')" } elseif ($S.Beat) { 'No connection right now, trying again by itself' } else { 'Starting' })
   Add-Fact $p 'While it is closed' $(if ($S.TaskAt -eq [datetime]::MinValue) { 'Looking...' } elseif (-not $S.Task) { 'Nothing: automatic sync is off' } elseif (-not $S.Task.works) { 'Automatic sync is on, but Windows does not start it' } else { "Automatic sync, next at $($S.Task.next)" })
-  Add-Fact $p 'Waiting for your decision' $(if (Get-PendingCount) { "$(Get-Plural (Get-PendingCount) 'delete')" } else { 'Nothing' })
+  Add-Fact $p 'Waiting for your decision' $(if ((Get-PendingCount) -or (Get-Questions)) { @($(if (Get-PendingCount) { Get-Plural (Get-PendingCount) 'delete' }), $(if (Get-Questions) { Get-Plural (Get-Questions) 'question' }) | Where-Object { $_ }) -join ', ' } else { 'Nothing' })
   Add-HistoryCard $B_
   $h_ = New-Text 'Sync runs' 17 -Bold; $h_.Margin = '2,26,0,12'; [void]$B_.Children.Add($h_)
   $l = @(Read-Activity $S.Store | Where-Object { -not ($_['kind'] -in 'look', 'live' -and $_['status'] -eq 'ok' -and -not [int]$_['in'] -and -not [int]$_['out'] -and -not $_['repaired']) } | Select-Object -First 60)      # background checks that found nothing say nothing
@@ -485,7 +531,7 @@ function Start-Watcher {
   if ($S.Watch -and -not $S.Watch.HasExited) { return }; if (-not (Test-Armed)) { return }; if ($S.Watch) { $S.Watch.Dispose() }; $S.WatchAt = Get-Date
   [IO.File]::Delete((Join-Path $S.Store.Root 'watch.json')); $S.Seen = $null; $S.Watch = Start-Hidden $WatchEngine "-ParentId $PID"
 }
-function Stop-Watcher { if ($S.Watch) { try { if (-not $S.Watch.HasExited) { $S.Watch.Kill() } } catch {}; $S.Watch.Dispose(); $S.Watch = $null }; $S.Want = $S.Send = $S.Look = $false }
+function Stop-Watcher { if ($S.Watch) { try { if (-not $S.Watch.HasExited) { $S.Watch.Kill() } } catch {}; $S.Watch.Dispose(); $S.Watch = $null }; $S.Want = $S.Look = $false }      # what still has to be sent stays owed
 function Start-Hidden([string]$Script, [string]$More) {
   $i = New-Object Diagnostics.ProcessStartInfo 'powershell.exe'; $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.WorkingDirectory = [IO.Path]::GetTempPath()
   $i.Arguments = "-STA -NoProfile -ExecutionPolicy Bypass -File `"$Script`" -Config `"$(Find-Config)`" -DataDir `"$($S.Store.Root)`" $More"; [Diagnostics.Process]::Start($i)
@@ -519,11 +565,11 @@ function Step-Live {
   }
   if ($S.Proc -or -not $S.Store -or -not $S.Cfg) { return }
   Test-Watcher; if (((Get-Date) - $S.HealthAt).TotalMinutes -ge 5) { Update-Health }
-  Read-Signal; if ($S.Fails -and $S.NotBefore -ne [datetime]::MaxValue) { Read-Beat; if ($S.Beat -and $S.Beat['ok'] -and ([datetime]$S.Beat.at).ToUniversalTime() -gt $S.FailedAt) { $S.NotBefore = [datetime]::MinValue; $S.FailedAt = [datetime]::MaxValue } }      # the connection is back: do not wait any longer
+  Read-Signal; if ($S.Fails -and $S.NotBefore -ne [datetime]::MaxValue -and (-not $S.Health -or $S.Health.failKind -in '', 'offline', 'busy')) { Read-Beat; if ($S.Beat -and $S.Beat['ok'] -and ([datetime]$S.Beat.at).ToUniversalTime() -gt $S.FailedAt) { $S.NotBefore = [datetime]::MinValue; $S.FailedAt = [datetime]::MaxValue } }      # the connection is back: do not wait any longer
   if ((Get-Date) -lt $S.NotBefore) { return }
-  $mode = if ($S.Look) { 'look' } elseif ($S.Auto -and ($S.Send -or $S.Want)) { 'auto' } elseif ($S.Send) { 'send' } elseif ($S.Want) { 'look' } else { return }
+  $mode = if ($S.Look) { 'look' } elseif ($S.Send -and $S.SendFirst) { 'send' } elseif ($S.Auto -and ($S.Send -or $S.Want)) { 'auto' } elseif ($S.Send) { 'send' } elseif ($S.Want) { 'look' } else { return }
   if (-not (Test-Armed)) { $S.Send = $S.Want = $S.Look = $false; return }
-  $S.QuietMode = $mode; $S.QuietAt = (Get-Date).ToUniversalTime(); $S.Quiet = Start-Hidden $Engine $(switch ($mode) { 'auto' { '-Live -Auto -Quiet' } 'send' { '-Live -SendOnly -Quiet' } default { '-Quiet' } })
+  $S.QuietMode = $mode; $S.QuietAt = (Get-Date).ToUniversalTime(); if ($mode -ne 'look') { [IO.File]::Delete((Join-Path $S.Store.Root 'progress.txt')) }; if ($mode -eq 'send') { $S.SendFirst = $false }; $S.Quiet = Start-Hidden $Engine $(switch ($mode) { 'auto' { '-Live -Auto -Quiet' } 'send' { '-Live -SendOnly -Quiet' } default { '-Quiet' } })
 }
 # At the start: the list from last time is on screen, and Outlook is checked behind it.
 function Start-BackgroundCheck {
@@ -543,14 +589,20 @@ function Complete-Quiet([int]$Code) {
   $mode = $S.QuietMode; $f = Join-Path $S.Store.Root 'last-run.json'; $r = if ([IO.File]::Exists($f) -and [IO.File]::GetLastWriteTimeUtc($f) -ge $S.QuietAt.AddSeconds(-2)) { Get-StoreJson $S.Store 'last-run.json' } else { $null }
   if ($Code -eq 0 -and $r -and $r['Status'] -eq 'locked') { $S.NotBefore = (Get-Date).AddSeconds(20); return }      # the scheduled sync is busy
   if ($Code -ne 0 -or -not $r) {
+    if ($mode -ne 'look' -and [IO.File]::Exists((Join-Path $S.Store.Root 'unsent.txt'))) { $S.Send = $true }
     $S.Fails++; $S.HealthAt = [datetime]::MinValue; $S.FailedAt = (Get-Date).ToUniversalTime(); $S.NotBefore = (Get-Date).AddMinutes([Math]::Min(15, [Math]::Pow(2, $S.Fails - 1)))
     if ($S.Send -and $S.Fails -eq 1) { Show-Toast 'warn' $(if ($Code -eq 3) { 'Saved in your Outlook, but not sent yet: you need to sign in again. Press Sync, then Check for changes.' } else { "Saved in your Outlook, but not sent to $(Get-Colleague) yet. It is tried again by itself." }) }
     if ($Code -eq 3) { $S.NotBefore = [datetime]::MaxValue }; return                   # only a check by hand can sign in
   }
-  $sent = $S.Send -and $r['Published'] -and $mode -ne 'look' -and $r['Status'] -ne 'errors'; $S.Fails = 0; if ($mode -ne 'look') { $S.Send = $false }; $S.Want = $S.Look = $false; $peer = Get-Colleague; $S.HealthAt = [datetime]::MinValue
+  $up = $mode -ne 'look' -and $r['Uploaded']; $sent = $up -and $r['Status'] -ne 'errors' -and -not $r['NotSent'] -and ($S.Send -or $r['Published']); $S.Fails = 0
+  if ($up -and $S.View -and $S.View['notUploaded']) { $S.View.notUploaded = $false; $S.View.status = $(if (@($S.View['failed'] | Where-Object { $_ }).Count) { 'errors' } else { 'ok' }); $S.Stale = $true }      # it got through after all
+  if ($up) { $S.Send = $false; if ($sent) { $S.SentAt = Get-Date } }
+  elseif ($mode -eq 'auto' -and $S.Send) { $S.SendFirst = $true }      # the automatic sync stopped before sending (too much waiting for a person): what was saved here goes out on its own
+  elseif ($mode -eq 'send') { $S.Fails = 1; $S.NotBefore = (Get-Date).AddMinutes(5) }      # it ran and did not send: say so, try later
+  $S.Want = $S.Look = $false; $peer = Get-Colleague; $S.HealthAt = [datetime]::MinValue
   if ($mode -ne 'look' -and $r['Status'] -eq 'errors') { if ($S.ErrTries -lt 3) { $S.ErrTries++; if ($mode -eq 'send') { $S.Send = $true } else { $S.Want = $true }; $S.NotBefore = (Get-Date).AddMinutes(5) } } elseif ($mode -ne 'look') { $S.ErrTries = 0 }      # some contacts could not be written: try those again
-  if ($S.Send -eq $false -or $r['Status'] -eq 'errors') { foreach ($t_ in @($ui.Toasts.Children)) { if ($t_.Children[1].Children[2].Text -like '*Sending it to*') { $ui.Toasts.Children.Remove($t_) } } }      # replaced by what became of it
-  if ($sent) { Show-Toast 'good' "Sent to $peer" }
+  if ($S.Send -eq $false -or $r['Status'] -eq 'errors') { foreach ($t_ in @($ui.Toasts.Children)) { if ($t_.Children[1].Children[2].Text -like '*see the bar below*') { $ui.Toasts.Children.Remove($t_) } } }      # replaced by what became of it
+  if ($sent) { Show-Toast 'good' "Sent to $(Get-Place). $peer gets it at the next sync." }
   $v = Get-StoreJson $S.Store 'reports/preview.json'; $free = -not $S.Queue -and $S.Page -eq 'MainPage' -and -not $S.Choices.Count; $key = Get-ViewKey $v
   $all = { @(@($S.Pending.deletes) + @($S.Pending.missing) + @($S.Pending.sent) | ForEach-Object { $_.sid } | Sort-Object) -join ',' }; $was = & $all; $before = @($S.Pending.deletes | ForEach-Object { $_.sid }); Set-Pending $v; $new = @($S.Pending.deletes | Where-Object { $before -notcontains $_.sid }); $fresh = $new.Count
   if ($fresh) { $from = if (Test-Group) { Join-Names @($new | ForEach-Object { Format-Who ([string]$_['by']) } | Select-Object -Unique) } else { $peer }; $t_ = "$from deleted $(Get-Plural $fresh 'contact'). Your $(if ($fresh -eq 1) { 'copy stays' } else { 'copies stay' }) until you decide on the Deletes page."; Show-Toast 'warn' $t_; Show-Alert 'Contact Sync needs you' $t_ }
@@ -559,7 +611,7 @@ function Complete-Quiet([int]$Code) {
   if ($mode -ne 'look') {
     if ($why -and $why -cne $S.FailKey) { $t_ = "$(Get-Plural $bad.Count 'contact') $(if ($mode -eq 'send') { "could not be sent to $peer" } else { "from $peer could not be saved in your Outlook" }). It is tried again.`n$why"; Show-Toast 'bad' $t_; Show-Alert 'Contact Sync could not save a contact' $t_ }      # said once, not at every retry
     $S.FailKey = $why }
-  if ($mode -eq 'send') { if ($S.View -and -not $S.View.applied) { $S.View = $null; $S.Stale = $true }; if ([int]$v['waiting']) { $S.Look = $true } }      # what waits is worth showing
+  if ($mode -eq 'send') { if ($S.View -and -not $S.View.applied) { $S.View = $null; $S.Stale = $true }; if ([int]$v['waiting'] -or [int]$v['notSent']) { $S.Look = $true } }      # what waits is worth showing
   elseif ($mode -eq 'look') {
     $a = $v.attention; $some = @($v.changes).Count + @($a.conflicts).Count + @($a.duplicates).Count
     if ($key -cne $S.LookKey) { $S.LookKey = $key; if ($some) { $S.View = $v; $S.Stale = $true; if (-not $free) { Set-New $true; Show-Toast '' 'There are changes to look at. Press Sync.' } } elseif ($S.View -and -not $S.View.applied) { $S.View = $v; $S.Stale = $true } }
@@ -572,9 +624,9 @@ function Complete-Quiet([int]$Code) {
     elseif (@($v.changes).Count -or $why -or $key -cne (Get-ViewKey $S.View)) { if (@($v.changes).Count -or $why -or -not ($S.View -and $S.View.applied) -or (Get-Questions $v) -ne (Get-Questions)) { $S.View = $v; $S.Stale = $true; if ((Get-Questions) -and -not $free) { Set-New $true; Show-Toast '' "$peer's changes raise a question for you. Press Sync." } } }
   }
   if ($S.View -and $v['peerLastSync']) { $S.View.peerLastSync = $v.peerLastSync }
-  if ($S.Stale -and $free) { Show-Home }
+  if ($S.Stale -and $free) { Show-Home } else { Update-Header -Cached }
 }
-$live = New-Object Windows.Threading.DispatcherTimer; $live.Interval = [TimeSpan]::FromSeconds(1); $live.add_Tick({ try { Step-Live } catch { $S.NotBefore = (Get-Date).AddMinutes(5); try { Add-CappedLine (Join-Path $S.Store.Root 'errors.log') "$((Get-Date).ToString('s'))  window  $($_.Exception.Message)  (line $($_.InvocationInfo.ScriptLineNumber))" } catch {} } })
+$live = New-Object Windows.Threading.DispatcherTimer; $live.Interval = [TimeSpan]::FromSeconds(1); $live.add_Tick({ try { Update-SendBar; Step-Live; Update-SendBar } catch { $S.NotBefore = (Get-Date).AddMinutes(5); try { Add-CappedLine (Join-Path $S.Store.Root 'errors.log') "$((Get-Date).ToString('s'))  window  $($_.Exception.Message)  (line $($_.InvocationInfo.ScriptLineNumber))" } catch {} } })
 
 # ---------------------------------------------------------------- restore page
 # The restore page opens at once, showing the last comparison (not yet clickable) while a fresh one is made behind it.
@@ -631,7 +683,7 @@ function Save-Setup {
   if ($e) { $ui.SetupError.Text = $e; return }
   $c = if ($S.Cfg) { $S.Cfg } else { @{} }; $c['me'] = $me; $c.Remove('peer'); $c.Remove('peers'); if ($pe.Count -eq 1) { $c['peer'] = $pe[0] } else { $c['peers'] = $pe }; if ($si) { $c['sharePointSite'] = $si }
   if ($cl) { $c['clientId'] = $cl; $c['sitesSelected'] = $true } else { $c.Remove('clientId'); $c.Remove('sitesSelected') }; if ($te) { $c['tenant'] = $te } else { $c.Remove('tenant') }
-  Stop-Watcher; Stop-Fresh; $S.Pending = @{ deletes = @(); missing = @(); sent = @() }; $S.DelChoices.Clear(); Update-Badges; [IO.File]::WriteAllText((Find-Config), ($c | ConvertTo-Json)); [void](Read-Config); $S.View = $null; $S.People = $null; $S.Shares.Clear(); Show-View; Show-Toast 'good' 'Settings saved'
+  Stop-Watcher; Stop-Fresh; $S.Fails = 0; $S.Group = @(); $S.Bad = @(); if ($S.Store) { [IO.File]::Delete((Join-Path $S.Store.Root 'notsent.txt')) }; $S.NotBefore = [datetime]::MinValue; $S.Pending = @{ deletes = @(); missing = @(); sent = @() }; $S.DelChoices.Clear(); Update-Badges; [IO.File]::WriteAllText((Find-Config), ($c | ConvertTo-Json)); [void](Read-Config); $S.View = $null; $S.People = $null; $S.Shares.Clear(); Show-View; Show-Toast 'good' 'Settings saved'
 }
 
 # ---------------------------------------------------------------- buttons
@@ -666,14 +718,26 @@ $ui.AutoBox.add_Click({
   } catch { Show-Toast 'bad' "The automatic sync could not be changed. Your organisation may not allow it; you can keep syncing by hand.`n$($_.Exception.Message)" }
   Update-Header
 })
+$ui.SendNowBtn.add_Click({ if ($ui.SendNowBtn.Content -eq 'Show me') { if (Test-Leave) { if (Get-Questions) { Show-Home } else { Start-Check } } } elseif ($S.NotBefore -eq [datetime]::MaxValue) { if (Test-Leave) { Start-Check } } else { $S.NotBefore = [datetime]::MinValue; Update-SendBar } })
 $ui.DialogYes.add_Click({ Close-Dialog $true }); $ui.DialogNo.add_Click({ Close-Dialog $false }); $ui.DialogAlt.add_Click({ Close-Dialog 'alt' }); $ui.Dialog.add_PreviewKeyDown({ if ($_.Key -eq 'Escape') { $_.Handled = $true; Close-Dialog $false } })
+# Everything that would be lost or left unsent by closing now, one question at a time. $false = stay.
+function Confirm-Close {
+  if (Test-Dirty) { if (-not (Test-Leave)) { return $false } } elseif (($S.Proc -or $S.Queue) -and $ui.BusyText.Text -match '^(Making|Saving|Deleting|Putting)') { if (-not (Confirm-Box 'Changes are being made right now. It is better to wait until it is finished.' 'Close anyway?' 'Close' 'Wait')) { return $false } }
+  if ($S.Shares.Count -and -not (Confirm-Box "You switched sharing for $(Get-Plural $S.Shares.Count 'contact') but did not press Save. Nothing has been shared or stopped yet." 'Close without saving?' 'Close without saving' 'Go back')) { return $false }
+  if ($S.Send -and (Test-Armed)) {
+    $then = if ($S.NotBefore -eq [datetime]::MaxValue) { 'It cannot be sent until you sign in again. It is kept, and sent after that.' } else { 'If you close now, it is tried once more in the background and you will not see whether it worked. If it did not, it is sent when you next open Contact Sync.' }
+    if (-not (Confirm-Box "What you saved is not on $(Get-Place) yet. $then" 'Close before it is sent?' 'Close anyway' 'Wait')) { return $false }
+  }
+  $true
+}
 $win.add_Closing({
   $busy = ($S.Queue -or ($S.Proc -and -not $S.Proc.HasExited)) -and $S.Page -ne 'SignInPage' -and $ui.BusyText.Text -match '^(Making|Saving|Deleting|Putting)'
   $typed = Test-Dirty
-  if (($busy -or $typed) -and -not $S.Leave) {      # ask after this event has ended: a window cannot wait for an answer while it is closing
+  $unsent = $S.Send -and (Test-Armed)
+  if (($busy -or $typed -or $unsent -or $S.Shares.Count) -and -not $S.Leave) {      # ask after this event has ended: a window cannot wait for an answer while it is closing
     $_.Cancel = $true
-    if (-not $S.Frame) { [void]$win.Dispatcher.BeginInvoke([Action]{ if ($(if (Test-Dirty) { Test-Leave } else { Confirm-Box 'Changes are being made right now. It is better to wait until it is finished.' 'Close anyway?' 'Close' 'Wait' })) { $S.Leave = $true; $win.Close() } }) }
-  } else { Close-Dialog $false; $live.Stop(); Stop-Fresh; Stop-Peek; if ($S.Store) { if ($S.Send -and -not $S.Quiet -and (Test-Armed)) { try { [void](Start-Hidden $Engine '-Live -SendOnly -Quiet') } catch {} }; Stop-Watcher } }      # a save that was not sent yet still goes out
+    if (-not $S.Frame) { [void]$win.Dispatcher.BeginInvoke([Action]{ Show-Existing; if (Confirm-Close) { $S.Leave = $true; $win.Close() } }) }
+  } else { Close-Dialog $false; $live.Stop(); Stop-Fresh; Stop-Peek; if ($S.Store) { if ($S.Send -and (Test-Armed)) { if ($S.Quiet -and $S.QuietMode -eq 'look') { try { $S.Quiet.Kill(); [void]$S.Quiet.WaitForExit(2000) } catch {} }; if (-not $S.Quiet -or $S.QuietMode -eq 'look') { try { [void](Start-Hidden $Engine '-Live -SendOnly -Quiet') } catch {} } }; Stop-Watcher } }      # a save that was not sent yet still goes out
 })
 
 if (Read-Config) { try { $v0 = Get-StoreJson $S.Store 'reports/preview.json'; if ($v0) { Set-Pending $v0 } } catch {}; if ((Test-Armed) -and (Test-Path (Join-Path $S.Store.Root 'unsent.txt'))) { $S.Send = $true }; if ($v0 -and $v0.status -ne 'interrupted') { $S.View = $v0; $S.LookKey = Get-ViewKey $v0 }; Show-View; if (Test-SignedIn) { $win.add_ContentRendered({ if (-not $TestHook) { Start-BackgroundCheck } }) } } else { $S.Cfg = $null; Update-Header; Show-Setup }

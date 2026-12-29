@@ -31,7 +31,7 @@ Check ($t -match 'who=You, A, C and D \| ') 'the header names everybody'
 Check ($t -match "main=.*Not everybody has the same here.*Mine: Associate.*A's: Director.*C's: Counsel") 'a conflict shows every value and who it is from'
 Check ($t -match 'answer=yes' -and (& $job 'Dan Holt')['jobTitle'] -eq 'Counsel') 'the chosen value is taken'; Check ((& $job 'Ann Lee')['department'] -eq 'Tax') 'edits come in with it'
 Check ($t -match 'deletes=.*Finn Cole.*Deleted by C\. Waiting since.*Eve Marsh.*Only the others keep it') 'the Deletes page says who deleted it'
-Check ($t -match 'activity=.*A last synced.*C last synced.*D last synced') 'the Activity page lists everybody'
+Check ($t -match 'activity=.*A.s file updated.*C.s file updated.*D.s file updated') 'the Activity page lists everybody'
 Check ($t -match 'setup=a@f\.com,c@f\.com,d@f\.com' -and $t -match 'five=You can sync with at most four') 'Settings: one address per line, four at most'
 Check ($t -match 'saved=sam\.poe@f\.com,sam\.ray@f\.com,kim@f\.com \| You, Sam Poe, Sam Ray and Kim') 'Settings: my own address is left out of the list; two people called Sam are told apart'
 Check ($t -and $t -notmatch 'ERROR|TIMEOUT|NO BUTTON' -and -not $log.Trim()) 'no errors' "$log"; if ($fail) { $t }

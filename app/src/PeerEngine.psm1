@@ -444,6 +444,7 @@ function Resolve-Contact($X, [string]$Sid) {
 }
 
 function Get-RunMessage($Summary) {
+  if ($Summary['NotUploaded']) { return 'Your Outlook contacts were updated, but your shared contacts could not be sent. Sending is tried again.' }
   switch ($Summary.Status) {
     'ok' { 'Finished normally.' }
     'errors' { 'Finished, but some contacts could not be updated (see the FAILED lines). Everything else was synced.' }
@@ -461,6 +462,9 @@ function Get-RunMessage($Summary) {
     default { [string]$Summary.Status }
   }
 }
+
+# How far a live run has got, for the window's progress bar
+function Set-Stage($Store, [int]$Stage) { try { & $Store.PutText 'progress.txt' "$Stage" } catch {} }
 
 function Invoke-PeerSync {
   param(
@@ -482,7 +486,7 @@ function Invoke-PeerSync {
   $many = $names.Count -gt 1; $Label = if ($many) { $script:Group } else { $names[0] }; $mates = if ($many) { 'your group' } else { 'your colleague' }
   if ($DeletesOnly) { $SendOnly = $true }; $watch = [Diagnostics.Stopwatch]::StartNew()
   $script:PRun = $RunId; $script:PAudit = New-Object System.Collections.ArrayList; $script:PItems = $null
-  $summary = @{ RunId = $RunId; Mode = 'dry-run'; Status = 'ok'; Writes = 0; Planned = 0; Deletes = 0; Conflicts = 0; Review = 0; Missing = 0; Held = 0; Waiting = 0; In = 0; Out = 0; Failed = 0; Repaired = ''; PeerLast = ''; PeerLastWho = ''; Bad = @(); Partial = $false; Published = $false; PeerGeneration = $null; PreviewHash = '' }
+  $summary = @{ RunId = $RunId; Mode = 'dry-run'; Status = 'ok'; Writes = 0; Planned = 0; Deletes = 0; Conflicts = 0; Review = 0; Missing = 0; Held = 0; Waiting = 0; In = 0; Out = 0; Failed = 0; Repaired = ''; PeerLast = ''; PeerLastWho = ''; Bad = @(); Partial = $false; Published = $false; Uploaded = $false; NotUploaded = $false; NotSent = 0; PeerGeneration = $null; PreviewHash = '' }
 
   $control = Get-StoreJson $Store 'control.json'
   if ($control -and $control.ContainsKey('enabled') -and -not $control['enabled']) { $summary.Status = 'disabled'; return $summary }
@@ -492,6 +496,7 @@ function Invoke-PeerSync {
   if (-not (& $Store.Lock 'run.lock' 30)) { $summary.Status = 'locked'; return $summary }
   $chg = New-Object System.Collections.ArrayList; $open = @(); $wc = @(); $review = @{}; $group = @(); $people = @(); $complete = $false; $pubCount = 0; $sent = @(); $script:PLogOwn = 0; $finished = $false
   $attention = @{ conflicts = @(); duplicates = @(); missing = @(); deletes = @() }; $preview = @(); $sentDeletes = @()
+  $ownSnap = $null; $onShared = $null      # what of mine is in the shared place
   $notDone = @{}      # planned, but not carried out in this run: must not be reported as done
   try {
     $fixed = @(foreach ($f in 'state.json', 'decisions.json', 'backups/last.json') { if (Repair-JsonFile $Store $f) { $f; Add-PAudit @{ action = "damaged-file-put-aside:$f" } } }); $summary.Repaired = $fixed -join ', '
@@ -507,6 +512,7 @@ function Invoke-PeerSync {
     if ($DeletesOnly) { foreach ($k in @($decisions.Keys)) { if ($k -notlike 'delete:*' -and $k -notlike 'missing:*') { [void]$decisions.Remove($k) } } }
     $nowIso = (Get-Date).ToUniversalTime().ToString('o')
 
+    if ($Live) { Set-Stage $Store 1 }
     Write-Host "[1/5] Reading your contacts from Outlook ($Me)..." -ForegroundColor Cyan
     $listed = & $Client.ListAll 'A'; $own = @(@($listed) | ForEach-Object { ConvertTo-OwnView $_ }); $script:PLogOwn = $own.Count
     $nShared = @($own | Where-Object { Test-Shared $_ }).Count; $nPriv = @($own | Where-Object { $_['_private'] }).Count; $nLinked = @($own | Where-Object { $_['_syncId'] }).Count
@@ -517,7 +523,7 @@ function Invoke-PeerSync {
     # ---- the others' snapshots (never trusted blindly). One bad file does not hold up the rest: its owner simply counts as "not heard from".
     $acceptOlder = $decisions['peer-older'] -eq 'accept'; $complete = $true; $nr = 0
     foreach ($who in $names) {
-      $nr++; Write-Host "[2/5] Reading $who's shared file from SharePoint/the exchange location..." -ForegroundColor Cyan
+      $nr++; if ($Live) { Set-Stage $Store 2 }; Write-Host "[2/5] Reading $who's shared file from SharePoint/the exchange location..." -ForegroundColor Cyan
       $text = & $Exchange.GetText "snapshot-$who.json"; $lastGen = [int]$state.peerGenerations[$who]; $info = @{ who = $who; state = 'none'; last = ''; generation = 0; count = 0 }; $people += , $info
       if (-not $text) { Add-PAudit @{ action = 'peer-snapshot-missing'; nr = $nr }; if ($lastGen) { $complete = $false }; Write-Host "   No file from $(if ($many) { $who } else { 'your colleague' }) yet (they have not published)."; continue }
       try {
@@ -541,6 +547,7 @@ function Invoke-PeerSync {
       Restore-StateFromSnapshot $state $vers $ownSnap $all
     } elseif ([int]$state.published['generation'] -gt 0 -and (-not $ownSnap -or $ownSnap.Generation -lt [int]$state.published['generation'])) { $state.published['hash'] = '' }   # my file was damaged, removed or rolled back: publish again
     $pub = $state['published']
+    $onShared = $ownSnap
 
     # ---- which of my contacts belongs to which sync ID
     $sel = Select-OwnItems $own $state.pairs; $mine = $sel.Mine
@@ -596,6 +603,7 @@ function Invoke-PeerSync {
     foreach ($k in @($state.pairs.Keys) + @($pub.deleted.Keys)) { $sids[$k] = $true }
     if ($group.Count) { foreach ($k in $all.Keys) { if (-not $review.ContainsKey($k)) { $sids[$k] = $true } } }
 
+    if ($Live) { Set-Stage $Store 3 }
     Write-Host '[3/5] Comparing your contacts with the others, one by one...' -ForegroundColor Cyan
     # ---- plan (my mailbox only)
     $answers = @{}; foreach ($k in $decisions.Keys) { if ($k -like 'conflict:*') { $c = $k -split ':', 3; if (-not $answers.ContainsKey($c[1])) { $answers[$c[1]] = @{} }; $answers[$c[1]][$c[2]] = [string]$decisions[$k] } }
@@ -651,7 +659,10 @@ function Invoke-PeerSync {
       $wc += , @{ sid = $pl.Sid; name = (Get-ContactName $a); field = $f; label = (Format-FieldLabel $f); mine = (Format-FieldValue $f $a[$f]); theirs = $o[0].value; options = $o } } }
     $attention.conflicts = $wc
 
-    if ($dry) { $chg = $would; $sent = $wouldSend }
+    if ($dry) {      # a check can only find that what was left behind has been solved, never add to it
+      $left = 0; [void][int]::TryParse([string](& $Store.GetText 'notsent.txt'), [ref]$left)
+      if ($left) { $now_ = @($own | Where-Object { (Test-Shared $_) -and -not ($_['_syncId'] -and (($ownSnap -and $ownSnap.Contacts.ContainsKey($_['_syncId'])) -or $pub.unshared.ContainsKey($_['_syncId']) -or $pub.deleted.ContainsKey($_['_syncId']))) }).Count; if ($now_ -lt $left) { & $Store.PutText 'notsent.txt' "$now_" } }
+      $chg = $would; $sent = $wouldSend }
     else {
       $stop = ''
       $count = @($preview | Where-Object { $_.kind -ne 'kept' }).Count
@@ -673,6 +684,7 @@ function Invoke-PeerSync {
     }
 
     # ---- execute
+    if ($Live) { Set-Stage $Store 4 }
     Write-Host "[4/5] $(if ($dry) { 'TEST RUN: nothing is written...' } else { 'Applying the changes to your Outlook contacts...' })" -ForegroundColor Cyan
     if (-not $dry) {
       # Write down what cannot be worked out afterwards BEFORE doing it, so a cut-off run is finished correctly next time.
@@ -759,13 +771,17 @@ function Invoke-PeerSync {
       & $Store.PutText 'conflicts/open.md' $md
 
       # ---- publish my snapshot. One contact that failed does not hold back the others: only what is really in my mailbox is published.
+      Set-Stage $Store 5
       Write-Host '[5/5] Publishing your shared contacts so the others can read them...' -ForegroundColor Cyan
-      $final = & $Client.ListAll 'A'; $contacts = @{}
-      $fsel = Select-OwnItems @(@($final) | ForEach-Object { ConvertTo-OwnView $_ }) $state.pairs
+      try {
+      $final = & $Client.ListAll 'A'; $contacts = @{}; $views = @(@($final) | ForEach-Object { ConvertTo-OwnView $_ })
+      $fsel = Select-OwnItems $views $state.pairs
       foreach ($k in $fsel.Mine.Keys) { if ((Test-Shared $fsel.Mine[$k]) -and -not $pub.unshared.ContainsKey($k) -and -not ($SendOnly -and $pub.deleted.ContainsKey($k))) { $contacts[$k] = Remove-Meta $fsel.Mine[$k] } }
       # A marker may only be forgotten when it is old AND everybody has acted on it (nobody lists the contact)
       foreach ($k in @($pub.unshared.Keys)) { if ($complete -and $group.Count -eq $names.Count -and -not $all.ContainsKey($k) -and ((Get-Date).ToUniversalTime() - [datetime]::Parse($pub.unshared[$k]).ToUniversalTime()).TotalDays -gt 60) { [void]$pub.unshared.Remove($k) } }
       foreach ($k in @($pub.deleted.Keys)) { if ($complete -and $group.Count -eq $names.Count -and -not $all.ContainsKey($k) -and ((Get-Date).ToUniversalTime() - [datetime]::Parse($pub.deleted[$k]['at']).ToUniversalTime()).TotalDays -gt 60) { [void]$pub.deleted.Remove($k) } }
+      # tagged Shared and yet not in what goes out: held for a question, or Outlook would not take the link
+      $summary.NotSent = @($views | Where-Object { (Test-Shared $_) -and -not ($_['_syncId'] -and ($contacts.ContainsKey($_['_syncId']) -or $pub.unshared.ContainsKey($_['_syncId']) -or $pub.deleted.ContainsKey($_['_syncId']))) }).Count
       $packed = @{}
       foreach ($k in @($contacts.Keys)) { $vers[$k] = Update-OwnVersions $vers[$k] $contacts[$k] $state['pc']; $packed[$k] = Compress-Versions $vers[$k].v $vers[$k].c }      # the versions have to fit exactly what is published
       foreach ($k in @($vers.Keys)) { if (-not $contacts.ContainsKey($k) -and -not $state.pairs.ContainsKey($k)) { [void]$vers.Remove($k) } }
@@ -778,7 +794,14 @@ function Invoke-PeerSync {
         & $Exchange.PutText "snapshot-$Me.json" (New-SnapshotText $Me $newGen $contacts @($pub.unshared.Keys | Sort-Object) $delMap $packed $state['pc'])
         $summary.Published = ($h -ne $pub['hash']); $pub['generation'] = $newGen; $pub['hash'] = $h; $pub['at'] = $nowIso; $pubCount = @($contacts.Keys).Count; Add-PAudit @{ action = 'published-snapshot'; generation = $newGen; count = $pubCount }
       }
+      $summary.Uploaded = $true      # the shared place has what I share now: the write above was accepted, or nothing was different
+      $onShared = @{ Contacts = $contacts; Versions = $packed; Unshared = @($pub.unshared.Keys); Deleted = $delMap }
+      try { & $Store.PutText 'notsent.txt' "$($summary.NotSent)" } catch {}
       $pub['sids'] = @($contacts.Keys); Save-Memory $Store $state $vers
+      } catch {      # Outlook is already changed: say so, and leave a note that sending is still owed
+        $summary.NotUploaded = $true; $sent = @(); try { & $Store.PutText 'unsent.txt' 'Changes still have to be sent.' } catch {}
+        throw
+      }
     }
     $finished = $true
     return $summary
@@ -788,12 +811,22 @@ function Invoke-PeerSync {
     if ($summary.Status -ne 'locked') {
       if (-not $finished) { $summary.Status = 'interrupted' }
       $lost = @($chg | Where-Object { "$_" -like '  FAILED*' })
+      if ($summary.NotUploaded) { $preview = @($preview | Where-Object { $_.dir -ne 'out' }) }
+      # Does each colleague's copy include everything in mine? Judged by the versions in their file; what they stopped sharing or deleted does not count.
+      # A contact I deleted and they still share waits for them ('delete'). Stopping to share can only be seen with two: in a group the others rightly go on.
+      foreach ($q in $group) { $info = @($people | Where-Object { $_.who -eq $q.Who })[0]; if (-not $onShared -or -not ($onShared.Contacts.Count -or @($onShared.Deleted.Keys).Count -or @($onShared.Unshared).Count)) { $info['got'] = ''; continue }
+        $behind = @($onShared.Contacts.Keys | Where-Object { if ($q.Snap.Contacts.ContainsKey($_)) { -not (Test-AllCovered (Get-Side $q.Who $q.Snap $_).V (Get-Side $Me $onShared $_).V $script:AutoFields) } else { $q.Snap.Unshared -notcontains $_ -and -not $q.Snap.Deleted.ContainsKey($_) } })
+        $theirs = { param($k) $q.Snap.Contacts.ContainsKey($k) -and $q.Snap.Unshared -notcontains $k -and -not $q.Snap.Deleted.ContainsKey($k) }
+        if (-not $many) { $behind += @($onShared.Unshared | Where-Object { & $theirs $_ }) }
+        $undecided = @($onShared.Deleted.Keys | Where-Object { & $theirs $_ })
+        $info['got'] = if ($behind.Count) { 'no' } elseif ($undecided.Count) { 'delete' } else { 'yes' } }
       if ($summary.Mode -eq 'live') {      # what did not happen is not listed, counted or announced as done
         $preview = @($preview | Where-Object { -not ($_.plan -and $notDone.ContainsKey($_.plan)) -and -not ($_.dir -eq 'out' -and ($lost -join "`n").Contains("`"$($_.name)`"")) })
         if ($notDone.Count) { $summary.In = @($preview | Where-Object { $_.dir -eq 'in' -and $_.kind -notin 'kept', 'link' }).Count; $summary.Out = @($preview | Where-Object { $_.dir -eq 'out' }).Count }
       }
       $act = @{ generated = (Get-Date).ToUniversalTime().ToString('o'); mode = $summary.Mode; status = $summary.Status; message = (Get-RunMessage $summary); hash = $summary.PreviewHash; me = $Me; peer = $Label; people = @($people); partial = $summary.Partial; bad = @($summary.Bad)
-                applied = ($summary.Mode -eq 'live' -and $summary.Status -in 'ok', 'errors', 'peer-snapshot-invalid', 'peer-snapshot-old', 'peer-snapshot-newer', 'peer-snapshot-outdated'); failed = $lost
+                notUploaded = $summary.NotUploaded; notSent = $summary.NotSent
+                applied = ($summary.Mode -eq 'live' -and ($summary.NotUploaded -or $summary.Status -in 'ok', 'errors', 'peer-snapshot-invalid', 'peer-snapshot-old', 'peer-snapshot-newer', 'peer-snapshot-outdated')); failed = $lost
                 changes = $preview; attention = $attention; sentDeletes = @($sentDeletes); run = $RunId; deletesOnly = [bool]$DeletesOnly; waiting = $summary.Waiting; sendOnly = [bool]$SendOnly; peerLastSync = $(if ($group.Count) { $summary.PeerLast } else { '' }); peerLastWho = $summary.PeerLastWho; peerCount = $(if ($group.Count) { $all.Count } else { 0 }); own = $script:PLogOwn }
       $summary.Failed = @($act.failed).Count
       try { Set-StoreJson $Store 'reports/preview.json' $act } catch { Write-Warning "Could not write the preview: $($_.Exception.Message)" }
