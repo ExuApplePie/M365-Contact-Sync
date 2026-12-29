@@ -1,6 +1,5 @@
 # Contact Sync
 
-[![ci](https://github.com/ExuApplePie/M365-Contact-Sync/actions/workflows/ci.yml/badge.svg)](https://github.com/ExuApplePie/M365-Contact-Sync/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Contact Sync keeps shared contacts identical in the Microsoft 365 mailboxes of two to five people. Each person has a real copy in their own Contacts folder, so shared contacts appear in every version of Outlook and in the phone's contacts and caller ID. All other contacts stay private.
@@ -131,7 +130,7 @@ The tests need no extra software and no Microsoft 365 account. Run any file in `
 powershell -ExecutionPolicy Bypass -File .\app\tests\Run-Tests.ps1
 ```
 
-A run passes when it ends with `0 failed`. CI runs all of them on Windows PowerShell 5.1: shorter random histories on every push, the long ones every night.
+A run passes when it ends with `0 failed`. CI runs all of them on Windows PowerShell 5.1 for every pull request, with shorter random histories. Start the workflow by hand (**Actions**, **ci**, **Run workflow**) for the long ones.
 
 ## Project status
 

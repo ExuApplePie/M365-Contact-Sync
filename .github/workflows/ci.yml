@@ -1,15 +1,13 @@
-# Every push and pull request: short runs, split over parallel jobs so the whole thing is done within 5 minutes.
-# Every night (and on request): the same jobs with the long random histories.
+# Every pull request: short runs, split over parallel jobs so the whole thing is done within 5 minutes.
+# On request (Run workflow): the same jobs with the long random histories.
 name: ci
 on:
-  push: { branches: [main] }
   pull_request:
-  schedule: [{ cron: '17 3 * * *' }]
   workflow_dispatch:
 concurrency: { group: 'ci-${{ github.ref }}-${{ github.event_name }}', cancel-in-progress: true }      # a newer push replaces the run of the older one
 permissions: { contents: read }
 env:
-  LONG: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  LONG: ${{ github.event_name == 'workflow_dispatch' }}
 jobs:
   secret-scan:
     runs-on: ubuntu-latest

@@ -19,12 +19,21 @@ Double-click **Contact-Sync** (Settings has a button that puts an icon on your d
 
 By itself it only adds and updates, at most 20 contacts at a time, and removes contacts you marked for deletion yourself. Deletes made by your colleague always wait on the **Deletes** page. Questions and anything unusual wait too, and you get a message. When a save is sent, your other edits to shared contacts go with it. The switch is at the bottom left.
 
+### Has it arrived?
+
+Syncing is not instant. A change travels in two steps: your PC sends it to SharePoint, and your colleague's PC fetches it at its next sync.
+
+- **The bar above the buttons** appears after you save. It is only full, and green, once SharePoint has accepted the upload. Until then your colleague cannot see the change.
+- **A yellow bar** means it has not been sent: there is no connection (press **Try now**), you need to sign in again (**Sign in**), or a contact waits for your answer (**Show me**).
+- **Under your names, top left,** the app says whether your colleague has what you last sent, judged from their own shared file. A contact they are still being asked about counts as not received, and a delete they have not decided about is named as such. In a group it cannot tell whether the others noticed that you stopped sharing a contact.
+- If you close the app while something is unsent, it asks first.
+
 ## Manage your contacts
 
 The **Contacts** page shows everyone in your main Outlook Contacts folder. You can search by name, company, email address or phone number. The list opens at once from a saved copy; changes made in Outlook appear a few seconds later. The very first time it has to be read from Outlook, which takes longer.
 
 - **Share:** switch on **Shared** next to a name, as many as you like, then press **Save**. This is the same as giving the contact the category `Shared` in Outlook.
-- **Edit or add:** click a name, or press **New contact**. It is saved in your Outlook straight away, and changes to shared contacts are sent at once. Your colleague gets them within a minute or two if their app is open with automatic sync on, otherwise at their next sync.
+- **Edit or add:** click a name, or press **New contact**. It is saved in your Outlook straight away, and changes to shared contacts are sent at once. Your colleague usually gets them within a few minutes if their app is open with automatic sync on, otherwise at their next sync.
 - **Delete:** open the contact and press **Delete contact**. For a shared contact you choose: **For both of us**, or **For everybody** in a group (it leaves your Outlook at once, and your colleague is asked about their copy) or **Only my copy**.
 
 Photos, birthdays, home addresses and your other categories are not shown there. They stay as they are; edit them in Outlook. If someone changed the same field in Outlook while you were typing, nothing is overwritten: the app tells you.
@@ -57,14 +66,14 @@ Everybody should list all the others. If somebody is missing from a list, their 
 
 ## Is everything working?
 
-The **Activity** page says so at the top, shows when the last sync worked, when your colleague last synced and when the next automatic sync runs, and lists what happened. It shows which contacts were added, updated, linked, deleted or no longer shared, for the last 90 days, followed by the sync runs. **Open the full log** has every detail of the last run.
+The **Activity** page says so at the top, shows when the last sync worked, when your colleague's shared file was last updated, whether they have your latest changes and when the next automatic sync runs, and lists what happened. It shows which contacts were added, updated, linked, deleted or no longer shared, for the last 90 days, followed by the sync runs. **Open the full log** has every detail of the last run.
 
 If something fails:
 
 - Nothing is lost. A cut-off sync is finished by the next one, and a save that could not be sent goes out as soon as the connection is back.
 - A lost connection is tried again by itself. You are only told after a day without a successful sync, or in the open window after three failed tries.
 - You are told at once when only you can fix it: signing in again, no access, wrong settings, or contacts that could not be updated.
-- You are told once a week if your colleague has not synced for 7 days.
+- You are told once a week if nothing new has come from your colleague for 7 days.
 
 ## The one rule
 

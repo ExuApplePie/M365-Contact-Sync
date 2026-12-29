@@ -194,7 +194,7 @@ Write-Host "   Full readable log of this run: $DataDir\logs\latest.txt"
 Write-Host '  ------------------------------------------------------------' -ForegroundColor Cyan
 Write-Activity $store @{ kind = $kind; status = $result.Status; run = $result.RunId; ms = [int]$clock.ElapsedMilliseconds; in = $result.In; out = $result.Out; failed = $result.Failed; repaired = $(if ($damaged) { 'control.json' } else { $result.Repaired })
   todo = ($result.Conflicts + $result.Review + $result.Missing + $result.Held); attempt = $(if ($Attempt -gt 1) { $Attempt } else { $null }) }
-if ($result.Mode -eq 'live' -and $result.Status -eq 'ok') { [IO.File]::Delete((Join-Path $DataDir 'unsent.txt')) }      # the window's reminder that a save still has to be sent
+if ($result.Mode -eq 'live' -and $result.Uploaded -and -not $result.NotSent) { [IO.File]::Delete((Join-Path $DataDir 'unsent.txt')) }      # the window's reminder that a save still has to be sent
 if ($Auto -and -not $Quiet) {
   if ($result.Status -eq 'needs-approval') { $todo = @('more changes than usual are waiting') + $todo }
   $h = Get-Health $store; $nt = Get-Notice $h (Get-Issues $h $Others $result.PeerLast $null -Silent $(if ($many) { $result.PeerLastWho }) -Bad $(if ($many) { $result.Bad -join ', ' })) $todo

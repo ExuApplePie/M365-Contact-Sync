@@ -30,4 +30,41 @@ $global:dl = @{ Changed = @('1'); Removed = @(); Link = 'L3' }; Check ((Update-W
 $global:dl = $null; Check (-not (Update-WatchState $cl $w.ex 'b@f.com' $st)) 'my mailbox is not asked every time'
 H-Edit 'b' (Find-By 'b' 'Solo One')['_id'] @{ jobTitle = 'New' }; [void](RunB $w -Live *> $null); Check (Update-WatchState $cl $w.ex 'b@f.com' $st) 'a new file from the colleague is noticed'
 Check (-not (Update-WatchState $cl $w.ex 'nobody@f.com' @{ peer = ''; mine = 0; link = $null })) 'no file from the colleague: no signal, no error'
+# ---- what the window may call sent: nothing held back, and an upload that was really accepted
+$w = New-World; $rj = @{ displayName = 'Robert Jones'; emailAddresses = @('rj@x.com'); categories = @('Shared') }
+[void](H-Add 'a' $rj); [void](RunA $w -Live 6>$null); [void](H-Add 'b' @{ displayName = 'Bobby J'; emailAddresses = @('rj@x.com'); categories = @('Shared') })
+$r = @(RunB $w -Live -SendOnly 6>$null)[-1]
+Check ($r.Uploaded -and $r.NotSent -eq 1) 'a contact held for a question is counted as not sent' "notsent=$($r.NotSent)"
+[void](RunB $w 6>$null); Check ((& $w.sB.GetText 'notsent.txt') -eq '1') 'a mere check does not forget it'
+$bj = (Find-By 'b' 'Bobby J')['_id']; H-Edit 'b' $bj @{ categories = @() }; [void](RunB $w 6>$null); Check ((& $w.sB.GetText 'notsent.txt') -eq '0') 'solved in Outlook: a check clears it'
+
+# ---- has the other person received it? Only once their PC has taken it in, not when they merely sent something
+$w = New-World; [void](H-Add 'a' (Ann)); Round $w *> $null; $id = @($global:M['a'].items.Keys)[0]
+function Got($w) { [string]@((Get-StoreJson $w.sA 'reports/preview.json').people)[0]['got'] }
+H-Edit 'a' $id @{ jobTitle = 'Judge' }; [void](RunA $w -Live 6>$null)
+Check ((Got $w) -eq 'no') 'just sent: not received yet' (Got $w)
+[void](RunB $w -Live -SendOnly 6>$null); [void](RunA $w -Live 6>$null)
+Check ((Got $w) -eq 'no') 'a mere send by the other person is not receipt' (Got $w)
+[void](RunB $w -Live 6>$null); [void](RunA $w -Live 6>$null)
+Check ((Got $w) -eq 'yes') 'after their sync it is received' (Got $w)
+H-Edit 'b' (Find-By 'b' 'Ann Lee')['_id'] @{ department = 'Tax' }; [void](RunB $w -Live 6>$null); [void](RunA $w -Live 6>$null); [void](RunA $w 6>$null)
+Check ((Got $w) -eq 'yes') 'their own edits do not make mine unreceived' (Got $w)
+[void](H-Add 'a' (@{ displayName = 'Del Me'; emailAddresses = @('del@x.com'); categories = @('Shared') })); [void](H-Add 'a' (@{ displayName = 'Un Me'; emailAddresses = @('un@x.com'); categories = @('Shared') })); Round $w *> $null
+H-Del 'a' (Find-By 'a' 'Del Me')['_id']; [void](RunA $w -Live 6>$null)
+Check ((Got $w) -eq 'delete') 'a delete they have not seen is not called received' (Got $w)
+[void](RunB $w -Live 6>$null); [void](RunA $w -Live 6>$null)
+Check ((Got $w) -eq 'yes') 'once they have decided it is' (Got $w)
+H-Edit 'a' (Find-By 'a' 'Un Me')['_id'] @{ categories = @() }; [void](RunA $w -Live 6>$null)
+Check ((Got $w) -eq 'no') 'stopping to share is not received before their sync' (Got $w)
+[void](RunB $w -Live 6>$null); [void](RunA $w -Live 6>$null)
+Check ((Got $w) -eq 'yes') 'and is after it' (Got $w)
+
+# ---- the upload fails after Outlook was changed: it is recorded as owed, not as nothing done
+$w = New-World; [void](H-Add 'a' (Ann)); [void](RunA $w -Live 6>$null); $put = $w.ex.PutText; $w.ex.PutText = { param($n, $t) throw 'No connection to Microsoft 365.' }
+$threw = $false; try { [void](RunB $w -Live 6>$null) } catch { $threw = $true }
+$v = Get-StoreJson $w.sB 'reports/preview.json'
+Check ($threw -and (Find-By 'b' 'Ann Lee') -and $v.applied -and $v.notUploaded -and (& $w.sB.GetText 'unsent.txt')) 'failed upload: Outlook changed, and that is on record'
+$w.ex.PutText = $put; $r = @(RunB $w -Live 6>$null)[-1]
+Check ($r.Uploaded -and (& $w.ex.GetText 'snapshot-b@f.com.json')) 'and the next run sends it'
+
 "$pass passed, $fail failed"; if ($fail) { exit 1 }
