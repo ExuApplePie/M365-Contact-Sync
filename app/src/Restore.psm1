@@ -6,10 +6,17 @@ function Get-PlainCategories($C, [string[]]$Without) { @(@($C['categories']) | W
 # Compare a backup with the contacts as they are now. Categories are not compared: they steer the sync and must not be flipped by a restore.
 function Get-RestorePlan($Backup, $Current) {
   $byId = @{}; $bySid = @{}; foreach ($c in $Current) { $byId[$c['_id']] = $c; if ($c['_syncId']) { $bySid[$c['_syncId']] = $c } }
+  # One that was put back before has a new id. It is recognised by being exactly the same, so that restoring again does not make a second one.
+  $found = { param($b) if ($byId.ContainsKey([string]$b['_id'])) { $byId[$b['_id']] } elseif ($b['_syncId'] -and $bySid.ContainsKey($b['_syncId'])) { $bySid[$b['_syncId']] } }
+  $taken = @{}; foreach ($b in $Backup) { $c = & $found $b; if ($c) { $taken[[string]$c['_id']] = 1 } }
+  # looked up by name and first address, so that a small backup of a big mailbox does not compare everything with everything
+  $who = { param($c) "$(([string]$c['displayName']).Trim())|$(([string](@($c['emailAddresses']) + '')[0]).Trim())".ToLowerInvariant() }
+  $free = @{}; foreach ($c in $Current) { if (-not $taken[[string]$c['_id']]) { $k = & $who $c; if (-not $free.ContainsKey($k)) { $free[$k] = New-Object Collections.ArrayList }; [void]$free[$k].Add($c) } }
   $plan = @()
   foreach ($b in $Backup) {
-    $c = if ($byId.ContainsKey([string]$b['_id'])) { $byId[$b['_id']] } elseif ($b['_syncId'] -and $bySid.ContainsKey($b['_syncId'])) { $bySid[$b['_syncId']] } else { $null }
+    $c = & $found $b
     $name = if ($b['displayName']) { $b['displayName'] } elseif (@($b['emailAddresses']).Count) { @($b['emailAddresses'])[0] } else { '(no name)' }
+    if (-not $c) { $twin = $null; $k = & $who $b; foreach ($x in @($free[$k] | Where-Object { $_ })) { if (-not @(Get-ChangedFields $x $b | Where-Object { $_ -notin 'categories', 'fileAs' }).Count) { $twin = $x; break } }; if ($twin) { $free[$k].Remove($twin); continue } }
     if (-not $c) { $plan += , @{ Key = [string]$b['_id']; Kind = 'missing'; Name = $name; Backup = $b; Current = $null; Fields = @() }; continue }
     $f = @(Get-ChangedFields $c $b | Where-Object { $_ -notin 'categories', 'fileAs' })
     if ($f.Count) { $plan += , @{ Key = [string]$b['_id']; Kind = 'changed'; Name = $name; Backup = $b; Current = $c; Fields = $f } }

@@ -1,16 +1,17 @@
 # Manage my own contacts from the window: list, add, edit, share, delete. MY mailbox only; the colleague gets shared changes through the next sync.
 Set-StrictMode -Version 2.0
 foreach ($m in 'ContactMerge', 'Store', 'PeerEngine', 'Cache') { Import-Module (Join-Path $PSScriptRoot "$m.psm1") }
-$script:Text  = @('displayName', 'givenName', 'surname', 'companyName', 'jobTitle', 'department', 'mobilePhone', 'businessHomePage', 'personalNotes')
-$script:Lists = @('emailAddresses', 'businessPhones', 'homePhones')
+$script:Text  = @('displayName', 'givenName', 'middleName', 'surname', 'nickName', 'title', 'generation', 'fileAs', 'companyName', 'jobTitle', 'department', 'officeLocation', 'profession', 'manager', 'assistantName', 'spouseName', 'mobilePhone', 'businessHomePage', 'personalNotes', 'birthday')
+$script:Lists = @('emailAddresses', 'businessPhones', 'homePhones', 'imAddresses')
+$script:Addresses = @('businessAddress', 'homeAddress', 'otherAddress')
 $script:Parts = @('street', 'city', 'state', 'postalCode', 'countryOrRegion')
 function Get-PersonName($C) { foreach ($v in @($C['displayName'], $C['companyName']) + @($C['emailAddresses'])) { if ($v) { return [string]$v } }; '(no name)' }
 function Get-Tags($C) { @(@($C['categories']) | Where-Object { $_ }) }
 function Test-Tag($C, [string]$Tag) { @(Get-Tags $C | Where-Object { ([string]$_).Trim() -eq $Tag }).Count -gt 0 }
 function ConvertTo-AddressParts([string]$Json) { $h = [ordered]@{}; $o = if ($Json) { $Json | ConvertFrom-Json } else { $null }; foreach ($p in $script:Parts) { $h[$p] = if ($o -and $o.PSObject.Properties[$p]) { [string]$o.$p } else { '' } }; $h }
-function ConvertTo-AddressText($Parts) { $h = [ordered]@{}; foreach ($p in $script:Parts) { $h[$p] = ([string]$Parts[$p]).Trim() }; if (@($h.Values | Where-Object { $_ }).Count) { $h | ConvertTo-Json -Compress } else { '' } }
+function ConvertTo-AddressText($Parts) { $h = [ordered]@{}; foreach ($p in $script:Parts) { $h[$p] = ([string]$Parts[$p]).Replace("`r`n", "`n").Trim() }; if (@($h.Values | Where-Object { $_ }).Count) { $h | ConvertTo-Json -Compress } else { '' } }
 # One value as plain text, to see whether it is still what the person had in front of them
-function Get-Plain([string]$Field, $V) { if ($Field -eq 'businessAddress') { $V = if ($V -is [System.Collections.IDictionary]) { ConvertTo-AddressText $V } else { ConvertTo-AddressText (ConvertTo-AddressParts ([string]$V)) } }; ((@($V) | Where-Object { $_ }) -join "`n").Replace("`r`n", "`n").Trim() }
+function Get-Plain([string]$Field, $V) { if ($Field -in $script:Addresses) { $V = if ($V -is [System.Collections.IDictionary]) { ConvertTo-AddressText $V } else { ConvertTo-AddressText (ConvertTo-AddressParts ([string]$V)) } }; ((@($V) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) -join "`n").Replace("`r`n", "`n").Trim() }
 
 # Outlook's dates for this mailbox's copy, and who it came from: "Added by you 3 Mar 2024  |  changed 12 Dec 2024", "From pat@..., arrived 3 Mar 2024".
 # A contact that was shared before the app noted this has no 'from' and could be either: then only the date is said.
@@ -24,7 +25,7 @@ function Format-Dates($C) {
 
 function ConvertTo-PersonRow($C) {
   $name = Get-PersonName $C; $private = [bool]$C['_private']; $shared = (Test-Tag $C 'Shared') -and -not $private; $going = $shared -and (Test-Tag $C 'Deleted')
-  $f = @{}; foreach ($k in $script:Text) { $f[$k] = [string]$C[$k] }; foreach ($k in $script:Lists) { $f[$k] = @(@($C[$k]) | Where-Object { $_ } | ForEach-Object { [string]$_ }) }; $f['businessAddress'] = ConvertTo-AddressParts ([string]$C['businessAddress'])
+  $f = @{}; foreach ($k in $script:Text) { $f[$k] = [string]$C[$k] }; foreach ($k in $script:Lists) { $f[$k] = @(@($C[$k]) | Where-Object { $_ } | ForEach-Object { [string]$_ }) }; foreach ($k in $script:Addresses) { $f[$k] = ConvertTo-AddressParts ([string]$C[$k]) }
   $w = @($name -split '[\s,.@]+' | Where-Object { $_ }); $ini = if ($w.Count -gt 1) { $w[0].Substring(0, 1) + $w[-1].Substring(0, 1) } elseif ($w.Count) { $w[0].Substring(0, 1) } else { '?' }
   $phones = @(@($f.mobilePhone) + $f.businessPhones + $f.homePhones | Where-Object { $_ })
   @{ id = [string]$C['_id']; etag = [string]$C['_etag']; name = $name; initials = $ini.ToUpper(); shared = $shared; canShare = (-not $private -and -not $going); linked = [bool]$C['_syncId']; going = $going
@@ -40,7 +41,7 @@ function Get-Now($Client, [string]$Id) { $c = & $Client.Get 'A' $Id; if (-not $c
 function Save-Now($Client, $C, [string[]]$Fields) {
   try { $r = & $Client.Patch 'A' $C['_id'] $C $Fields $C['_etag'] $null; foreach ($k in '_syncId', '_private', '_from', '_wasLinked') { $r[$k] = $C[$k] }; $r } catch { if ($_.Exception.Message -match 'PRECONDITION') { throw 'This contact was changed in Outlook at the same moment. Nothing was saved; please try again.' }; throw }
 }
-function Read-Fields($Fields) { $o = @{}; foreach ($k in $Fields.Keys) { if ($k -in $script:Lists) { $o[$k] = @(@($Fields[$k]) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) } elseif ($k -eq 'businessAddress') { $o[$k] = ConvertTo-AddressText $Fields[$k] } elseif ($k -in $script:Text) { $o[$k] = ([string]$Fields[$k]).Trim() } }; $o }
+function Read-Fields($Fields) { $o = @{}; foreach ($k in $Fields.Keys) { if ($k -in $script:Lists) { $o[$k] = @(@($Fields[$k]) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) } elseif ($k -in $script:Addresses) { $o[$k] = ConvertTo-AddressText $Fields[$k] } elseif ($k -in $script:Text) { $o[$k] = ([string]$Fields[$k]).Trim() } }; $o }
 
 function Invoke-ContactChange($Client, $Store, $Change) {
   $out = @{ rows = @(); removed = @(); failed = @() }; $id = [string]$Change['id']
@@ -57,7 +58,7 @@ function Invoke-ContactChange($Client, $Store, $Change) {
       }
       $auto = { param($x) $s = [string]$x['surname']; $g = [string]$x['givenName']; if ($s -and $g) { "$s, $g" } else { "$s$g" } }      # Outlook sorts by "File as" and does not update it by itself
       $was = & $auto $c; foreach ($f in $write) { $c[$f] = $new[$f] }; $now = & $auto $c
-      if ($now -and $was -cne $now -and [string]$c['fileAs'] -eq $was) { $c['fileAs'] = $now; $write += 'fileAs' }
+      if ($now -and $was -cne $now -and [string]$c['fileAs'] -eq $was) { $c['fileAs'] = $now; if ($write -notcontains 'fileAs') { $write += 'fileAs' } }
       if ($null -ne $Change['share'] -and [bool]$Change['share'] -ne (Test-Tag $c 'Shared')) { if ($c['_private']) { throw 'This contact is marked Private in Outlook, so it cannot be shared.' }; Set-Tag $c 'Shared' ([bool]$Change['share']); $write += 'categories' }
       if ($write.Count) { $c = Save-Now $Client $c $write }
       $out.rows += , (ConvertTo-PersonRow $c)
@@ -96,8 +97,8 @@ function Invoke-ContactChange($Client, $Store, $Change) {
 }
 
 # The list as the window shows it, kept (encrypted) so that the page opens at once. Left alone when nothing changed, so the window can see that from the file.
-function Read-ContactView([string]$DataDir, [string]$Me) { $v = Read-Cache (Join-Path $DataDir 'contacts-view.cache') "2|$Me"; if ($v) { , @(@($v.items) | Where-Object { $_ }) } else { $null } }
-function Save-ContactView([string]$DataDir, [string]$Me, $Rows) { if (-not (Write-Cache (Join-Path $DataDir 'contacts-view.cache') "2|$Me" @{ items = @($Rows) })) { throw 'The list of contacts could not be saved on this PC. Please try again.' } }
+function Read-ContactView([string]$DataDir, [string]$Me) { $v = Read-Cache (Join-Path $DataDir 'contacts-view.cache') "3|$Me"; if ($v) { , @(@($v.items) | Where-Object { $_ }) } else { $null } }
+function Save-ContactView([string]$DataDir, [string]$Me, $Rows) { if (-not (Write-Cache (Join-Path $DataDir 'contacts-view.cache') "3|$Me" @{ items = @($Rows) })) { throw 'The list of contacts could not be saved on this PC. Please try again.' } }
 function Update-ContactView([string]$DataDir, [string]$Me, $Result) {      # after a change: the next start must not show what it was before
   $old = Read-ContactView $DataDir $Me; if ($null -eq $old) { return }
   $gone = @{}; foreach ($i in @($Result.removed)) { $gone[[string]$i] = 1 }; foreach ($r in @($Result.rows)) { $gone[[string]$r.id] = 1 }

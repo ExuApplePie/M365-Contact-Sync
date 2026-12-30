@@ -187,17 +187,22 @@ function Add-Question([string]$Title, [string]$Text, [string]$Key, $Options) { $
 function Format-Card($P) { (@(@($P.company) + @($P.emails) + @($P.phones) | Where-Object { $_ } | Select-Object -First 4) -join ', ') }
 
 # Two contacts next to each other, field by field. What differs is marked, so it is quick to see whether it is one person.
-$CardFields = [ordered]@{ displayName = 'Name'; companyName = 'Company'; jobTitle = 'Job title'; department = 'Department'; emailAddresses = 'Email'; mobilePhone = 'Mobile'; businessPhones = 'Work phone'; homePhones = 'Home phone'; businessAddress = 'Work address'; businessHomePage = 'Web page'; personalNotes = 'Notes' }
+$CardFields = [ordered]@{ title = 'Title'; givenName = 'First name'; middleName = 'Middle name'; surname = 'Last name'; generation = 'Suffix'; nickName = 'Nickname'; fileAs = 'File as'; birthday = 'Birthday'; officeLocation = 'Office'; profession = 'Profession'; manager = 'Manager'; assistantName = 'Assistant'; spouseName = 'Spouse'; imAddresses = 'IM addresses'; homeAddress = 'Home address'; otherAddress = 'Other address'
+}
+$CardOrder = @('displayName', 'title', 'givenName', 'middleName', 'surname', 'generation', 'nickName', 'fileAs', 'companyName', 'jobTitle', 'department', 'officeLocation', 'profession', 'manager', 'assistantName', 'spouseName', 'emailAddresses', 'imAddresses', 'mobilePhone', 'businessPhones', 'homePhones', 'businessAddress', 'homeAddress', 'otherAddress', 'businessHomePage', 'birthday', 'personalNotes')
+$CardFields += [ordered]@{ displayName = 'Name'; companyName = 'Company'; jobTitle = 'Job title'; department = 'Department'; emailAddresses = 'Email'; mobilePhone = 'Mobile'; businessPhones = 'Work phone'; homePhones = 'Home phone'; businessAddress = 'Work address'; businessHomePage = 'Web page'; personalNotes = 'Notes' }
 function Get-CardValue($P, [string]$F) {
   if ($P.PSObject.Properties['fields']) { return $(if ($P.fields.PSObject.Properties[$F]) { [string]$P.fields.$F } else { '' }) }
   switch ($F) { 'displayName' { [string]$P.name } 'companyName' { [string]$P.company } 'emailAddresses' { @($P.emails) -join '; ' } 'mobilePhone' { @($P.phones) -join '; ' } default { '' } }      # a list saved by an older version
 }
+# The same phone number written differently is not a difference
+function Get-Comparable([string]$V) { if ($V -match '^[\d\s()+.\-]+$') { $d = $V -replace '\D', ''; if ($d.Length -gt 10) { $d.Substring($d.Length - 10) } else { $d } } else { $V } }
 function New-Comparison($Mine, $Theirs, [string]$TheirTitle) {
   $g = New-Object Windows.Controls.Grid; $g.Margin = '0,12,0,0'
   foreach ($w in '110', '*', '*') { $col = New-Object Windows.Controls.ColumnDefinition; $col.Width = [Windows.GridLengthConverter]::new().ConvertFromString($w); $g.ColumnDefinitions.Add($col) }
-  $rows = @(, @('', 'Yours', $TheirTitle)) + @(foreach ($f in $CardFields.Keys) { $a = Get-CardValue $Mine $f; $b = Get-CardValue $Theirs $f; if ($a -or $b) { , @($CardFields[$f], $a, $b) } })
+  $rows = @(, @('', 'Yours', $TheirTitle)) + @(foreach ($f in $CardOrder) { $a = Get-CardValue $Mine $f; $b = Get-CardValue $Theirs $f; if ($a -or $b) { , @($CardFields[$f], $a, $b) } })
   for ($r = 0; $r -lt $rows.Count; $r++) {
-    $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = [Windows.GridLength]::Auto; $g.RowDefinitions.Add($rd); $differs = $r -and $rows[$r][1] -ne $rows[$r][2]
+    $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = [Windows.GridLength]::Auto; $g.RowDefinitions.Add($rd); $differs = $r -and (Get-Comparable $rows[$r][1]) -ne (Get-Comparable $rows[$r][2])
     for ($i = 0; $i -lt 3; $i++) {
       $t_ = if (-not $r -or -not $i) { New-Text $rows[$r][$i] 13 '#556170' -Bold:(-not $r) } elseif ($rows[$r][$i]) { New-Text $rows[$r][$i] 14 } else { New-Text ([string][char]0x2014) 14 '#8A94A1' }
       $cell = New-Object Windows.Controls.Border; $cell.Padding = '8,5'; $cell.BorderBrush = '#E9ECF0'; $cell.BorderThickness = '0,0,0,1'; if ($differs -and $i) { $cell.Background = '#FFF7E3' }; $cell.Child = $t_
@@ -261,10 +266,16 @@ function Show-View {
     Add-Question "$($c.name): $($c.label)" $(if ($group) { 'Not everybody has the same here. Which one is right? One answer is enough: it goes to everybody.' } else { "You and $peer have something different here. Which one is right?" }) "conflict:$($c.sid):$($c.field)" $o }
   foreach ($d in @($v.attention.duplicates)) {
     $by = if ($group -and $d['by']) { Format-Who $d.by } else { $peer }
-    $o = @(foreach ($k in @($d.candidates)) { , @("Same person as my `"$($k.name)`"", "same:$($k.id)") }) + , @('Different people', 'different')
+    $o = @(foreach ($k in @($d.candidates)) { , @($(if ($k.private) { "Same person, keep my `"$($k.name)`" private" } else { "Same person as my `"$($k.name)`"" }), "same:$($k.id)") }) + , @('Different people', 'different')
     $c = New-Card; $c.BorderBrush = '#EDD694'; [void]$c.Child.Children.Add((New-Text "$(if ($group) { "Shared by ${by}:" } else { "$peer shares" }) `"$($d.theirs.name)`". Do you already have this person?" 16 -Bold))
     foreach ($k in @($d.candidates)) { [void]$c.Child.Children.Add((New-Comparison $k $d.theirs "${by}'s (incoming)")) }
-    [void]$c.Child.Children.Add((New-ChoiceRow "dup:$($d.sid)" $o)); [void]$ui.Body.Children.Add($c)
+    foreach ($k in @($d.candidates | Where-Object { $_.private })) { $x = New-Text "Your `"$($k.name)`" is marked Private in Outlook, so it is never shared. To link the two, switch Private off in Outlook first." 13 '#556170'; $x.Margin = '0,10,0,0'; [void]$c.Child.Children.Add($x) }
+    [void]$c.Child.Children.Add((New-ChoiceRow "dup:$($d.sid)" $o))
+    if (@($d.candidates | Where-Object { $_.differs -and -not $_.private }).Count) {
+      $x = New-Text 'If it is the same person, their emails, work phones or home phones are not all the same as yours:' 13 '#556170'; $x.Margin = '0,18,0,0'; [void]$c.Child.Children.Add($x)
+      [void]$c.Child.Children.Add((New-ChoiceRow "use:$($d.sid)" @(@('Keep all of them', 'keep'), @('Replace mine with theirs', 'theirs'))))
+    }
+    [void]$ui.Body.Children.Add($c)
   }
   $shown = 0; $max = 200                                                              # a first sync can bring hundreds; the full list is in the log
   foreach ($g in @(@('in', $(if ($done) { 'In your Outlook' } else { 'What changes in your Outlook' })), @('out', $(if ($done) { "Sent to $peer" } else { "What $peer will get" })))) {
@@ -410,16 +421,18 @@ function Save-Shares { $l = @(foreach ($k in $S.Shares.Keys) { @{ id = $k; name 
   Start-PeopleChange @{ op = 'share'; items = $l } 'Saving...' { param($j) $bad = @($j.failed | Where-Object { $_ }); $n = @($j.rows).Count; if ($n) { Show-Toast 'good' "$(Get-Plural $n 'change') saved.$(Get-SendNote)" }; if ($bad.Count) { Show-Toast 'bad' ("Not saved:`n" + (@($bad | Select-Object -First 5) -join "`n") + $(if ($bad.Count -gt 5) { "`nand $($bad.Count - 5) more. They stay switched: press Save to try again." })) } } }
 
 # ---- the form
-$Boxes = [ordered]@{ givenName = 'FFirst'; surname = 'FLast'; displayName = 'FName'; companyName = 'FCompany'; jobTitle = 'FJob'; department = 'FDept'; mobilePhone = 'FMobile'; businessHomePage = 'FWeb'; personalNotes = 'FNotes' }
-$ListBoxes = [ordered]@{ emailAddresses = 'FEmail'; businessPhones = 'FWork'; homePhones = 'FHome' }; $AddressBoxes = [ordered]@{ street = 'FStreet'; city = 'FCity'; state = 'FState'; postalCode = 'FPost'; countryOrRegion = 'FCountry' }
+$Boxes = [ordered]@{ givenName = 'FFirst'; surname = 'FLast'; displayName = 'FName'; companyName = 'FCompany'; jobTitle = 'FJob'; department = 'FDept'; mobilePhone = 'FMobile'; businessHomePage = 'FWeb'; personalNotes = 'FNotes'
+  title = 'FTitle'; middleName = 'FMiddle'; generation = 'FSuffix'; nickName = 'FNick'; fileAs = 'FFileAs'; birthday = 'FBirthday'; officeLocation = 'FOffice'; profession = 'FProfession'; manager = 'FManager'; assistantName = 'FAssistant'; spouseName = 'FSpouse' }
+$ListBoxes = [ordered]@{ emailAddresses = 'FEmail'; businessPhones = 'FWork'; homePhones = 'FHome'; imAddresses = 'FIm' }
+$AddressBoxes = [ordered]@{ businessAddress = 'F'; homeAddress = 'FH'; otherAddress = 'FO' }; $AddressParts = [ordered]@{ street = 'Street'; city = 'City'; state = 'State'; postalCode = 'Post'; countryOrRegion = 'Country' }
 function Read-Form { $f = [ordered]@{}; foreach ($k in $Boxes.Keys) { $f[$k] = $ui[$Boxes[$k]].Text.Replace("`r`n", "`n").Trim() }; foreach ($k in $ListBoxes.Keys) { $f[$k] = [string[]]@($ui[$ListBoxes[$k]].Text -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
-  $a = [ordered]@{}; foreach ($k in $AddressBoxes.Keys) { $a[$k] = $ui[$AddressBoxes[$k]].Text.Replace("`r`n", "`n").Trim() }; $f['businessAddress'] = $a; $f }
+  foreach ($k in $AddressBoxes.Keys) { $a = [ordered]@{}; foreach ($p in $AddressParts.Keys) { $a[$p] = $ui[$AddressBoxes[$k] + $AddressParts[$p]].Text.Replace("`r`n", "`n").Trim() }; $f[$k] = $a }; $f }
 function Get-FormKey { (Read-Form | ConvertTo-Json -Depth 4 -Compress) + [string]$ui.FShare.IsChecked }
 function Show-EditError([string]$T) { $ui.EditError.Text = $T; $ui.EditErrorBox.Visibility = $(if ($T) { 'Visible' } else { 'Collapsed' }); if ($T) { $ui.EditPage.ScrollToTop() } }
 function Update-EditButtons { $ui.SecondaryBtn.Visibility = 'Visible'; $ui.SecondaryBtn.Content = 'Cancel'; $ui.PrimaryBtn.IsEnabled = $true; $ui.PrimaryBtn.Content = 'Save'; $ui.PrimaryBtn.Tag = 'person' }
 function Show-Edit($Row) {      # $null = a new contact
   $f = if ($Row) { $Row.fields } else { $null }; $peer = Get-Colleague; $S.Loading = $true
-  foreach ($k in $Boxes.Keys) { $ui[$Boxes[$k]].Text = $(if ($f) { [string]$f.$k } else { '' }) }; foreach ($k in $ListBoxes.Keys) { $ui[$ListBoxes[$k]].Text = $(if ($f) { @($f.$k) -join "`r`n" } else { '' }) }; foreach ($k in $AddressBoxes.Keys) { $ui[$AddressBoxes[$k]].Text = $(if ($f) { [string]$f.businessAddress.$k } else { '' }) }
+  foreach ($k in $Boxes.Keys) { $ui[$Boxes[$k]].Text = $(if ($f) { [string]$f.$k } else { '' }) }; foreach ($k in $ListBoxes.Keys) { $ui[$ListBoxes[$k]].Text = $(if ($f) { @($f.$k) -join "`r`n" } else { '' }) }; foreach ($k in $AddressBoxes.Keys) { foreach ($p in $AddressParts.Keys) { $ui[$AddressBoxes[$k] + $AddressParts[$p]].Text = $(if ($f) { [string]$f.$k.$p } else { '' }) } }
   $ui.FShare.IsChecked = [bool]($Row -and $Row.shared); $ui.FShare.IsEnabled = (-not $Row -or $Row.canShare); $ui.FShareText.Text = "Share with $peer"
   $ui.FShareHint.Text = Format-Said $(if ($Row -and $Row.going) { "This contact goes at the next sync, and $peer is asked about their copy." } elseif ($Row -and -not $Row.canShare) { 'It is marked Private in Outlook, so it cannot be shared.' } else { "$peer gets everything on this page, notes included. Switch it off and you $(if (Test-Group) { 'keep a copy of your own' } else { 'each keep your own copy' })." })
   $ui.EditDates.Text = $(if ($Row) { [string]$Row.dates } else { '' })
@@ -433,6 +446,7 @@ function Save-Person {
   $f = Read-Form; $row = $S.Edit.Row; $start = $S.Edit.Start
   if (-not $f.displayName) { $f.displayName = if ($f.companyName) { $f.companyName } elseif ($f.emailAddresses.Count) { $f.emailAddresses[0] } else { '' } }
   if (-not $f.displayName) { Show-EditError 'Fill in at least a name, a company or an email address.'; return }
+  if ($f.birthday) { $d = [datetime]::MinValue; if (-not [datetime]::TryParseExact($f.birthday, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { Show-EditError 'Write the birthday as year-month-day, for example 1980-02-03.'; return } }
   $new = @($f.emailAddresses | Where-Object { -not $row -or @($row.fields.emailAddresses) -notcontains $_ })
   foreach ($m_ in $new) { if ($m_ -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { Show-EditError "`"$m_`" does not look like an email address."; return } }
   if ($f.emailAddresses.Count -gt 3) { Show-EditError 'Outlook keeps at most three email addresses per contact.'; return }
