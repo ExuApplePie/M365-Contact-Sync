@@ -142,6 +142,8 @@ A run passes when it ends with `0 failed`. To run everything CI runs, on your ow
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\app\tests\Run-All.ps1
+
+Restoring against a real mailbox (your own, only test contacts named `ZZ-Auto`): `app\tools\Test-LiveRestore.ps1`, with `-Personal` for an Outlook.com account.
 ```
 
 Add `-Long` for the long random histories. CI runs all of them on Windows PowerShell 5.1 for every pull request, with shorter random histories. Start the workflow by hand (**Actions**, **ci**, **Run workflow**) for the long ones.

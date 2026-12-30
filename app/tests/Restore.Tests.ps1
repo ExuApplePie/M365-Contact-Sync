@@ -24,4 +24,10 @@ H-Vanish 'a' $a; $files = @(Get-ChildItem (Join-Path $w.sA.Root 'backups') -Filt
 $f = @($files | Where-Object { (Get-Content $_.FullName -Raw) -match 'Ann Lee' })[0]; [IO.File]::WriteAllLines($k, [string[]]@($a))
 Invoke-RestoreRun -Client $w.cA -Store $w.sA -File $f -Files $files -ApplyFile $k *> $null; Round $w *> $null
 Check ((Count 'b') -eq 1 -and (Find-By 'a' 'Ann Lee')['_syncId'] -eq (Find-By 'b' 'Ann Lee')['_syncId'] -and @((Get-StoreJson $w.sA 'reports/preview.json').attention.missing).Count -eq 0) 'a contact that was only lost here is linked again, no duplicate'
+# putting back twice: the first time it gets a new id, the second time there is nothing left to do
+$s = H-Add 'a' (Ann @{ displayName = 'Twice Only'; emailAddresses = @('twice@x.com'); categories = @() }); Start-Sleep -Milliseconds 1100
+$old = Join-Path $w.sA.Root 'backups\20990101-000000.json'; $all = & $w.cA.ListAll 'A'; [IO.File]::WriteAllText($old, (ConvertTo-Json -Depth 8 -InputObject @($all | ForEach-Object { $_['_raw'] })))
+H-Del 'a' $s; [IO.File]::WriteAllLines($k, [string[]]@($s))
+foreach ($i in 1, 2) { Invoke-RestoreRun -Client $w.cA -Store $w.sA -File (Get-Item $old) -Files @(Get-Item $old) -ApplyFile $k *> $null }
+Check (@($global:M['a'].items.Values | Where-Object { $_['displayName'] -eq 'Twice Only' }).Count -eq 1) 'restoring the same contact again makes no second one'
 "$pass passed, $fail failed"; if ($fail) { exit 1 }

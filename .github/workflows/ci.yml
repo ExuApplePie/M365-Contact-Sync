@@ -24,8 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: logic,  tests: 'Run-Tests SharePoint.Tests Exhaustive.Tests Scenarios.Tests Restore.Tests Contacts.Tests Cache.Tests Send.Tests Deletes.Tests Health.Tests Lists.Tests Chaos.Tests' }
-          - { name: window, tests: 'Live.Tests Entry.Tests Window.Tests Batch.Tests Monkey.Tests GroupWindow.Tests Loading.Tests Reported.Tests' }
+          - { name: logic,  tests: 'Run-Tests SharePoint.Tests Exhaustive.Tests Scenarios.Tests Restore.Tests Contacts.Tests Cache.Tests Send.Tests Deletes.Tests Health.Tests Lists.Tests Linking.Tests LiveRestore.Tests Chaos.Tests' }
+          - { name: window, tests: 'Live.Tests Entry.Tests Window.Tests Batch.Tests Monkey.Tests GroupWindow.Tests Loading.Tests Reported.Tests RestoreWindow.Tests' }
           - { name: peer,   tests: 'Peer.Tests LiveScenarios.Tests' }
     steps:
       - uses: actions/checkout@v4

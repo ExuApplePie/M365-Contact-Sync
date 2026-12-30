@@ -69,7 +69,7 @@ function Add-ChangeLines($Lines, $Plan, [bool]$Dry, [string]$Peer) {
 }
 
 # What my colleague will see change in MY shared contacts, compared with what I published last time.
-function Get-SentLines($OldPublished, $NewContacts, $Unshared, $Deleted, [string]$Peer, [bool]$Dry, $PeerContacts = $null) {
+function Get-SentLines($OldPublished, $NewContacts, $Unshared, $Deleted, [string]$Peer, [bool]$Dry, $PeerContacts = $null, $MineWas = $null) {
   $script:PSid = ''; $script:PPlan = ''
   $L = New-Object System.Collections.ArrayList
   $old = if ($OldPublished) { $OldPublished } else { @{} }
@@ -85,8 +85,9 @@ function Get-SentLines($OldPublished, $NewContacts, $Unshared, $Deleted, [string
     }
     $was = Limit-Categories $old[$sid]; $f = @(Get-ChangedFields $was $n)
     if ($f.Count) {
-      # an edit I just received from the colleague is not news to them
-      if ($PeerContacts -and $PeerContacts.ContainsKey($sid) -and -not @(Get-ChangedFields $PeerContacts[$sid] $n).Count) { continue }
+      # an edit I just received from the colleague is not news to them; one I made myself is, also when it leaves what they have (an old address removed again)
+      $own_ = $MineWas -and $MineWas.ContainsKey($sid) -and @(Get-ChangedFields $was (Limit-Categories $MineWas[$sid])).Count -and -not @(Get-ChangedFields (Limit-Categories $MineWas[$sid]) $n).Count      # and this run writes nothing over it
+      if (-not $own_ -and $PeerContacts -and $PeerContacts.ContainsKey($sid) -and -not @(Get-ChangedFields $PeerContacts[$sid] $n).Count) { continue }
       Add-Line $L 'out' 'edit' $name "  ${w}EDIT the contact `"$name`" that you share. $Peer will see:" @(foreach ($x in $f) { "      $(Format-FieldLabel $x): was `"$(Format-FieldValue $x $(if ($was.ContainsKey($x)) { $was[$x] } else { $null }))`", now `"$(Format-FieldValue $x $(if ($n.ContainsKey($x)) { $n[$x] } else { $null }))`"" })
     }
   }
@@ -271,13 +272,13 @@ function Select-OwnItems($Views, $Pairs) {
 
 # The fields a person compares when asked whether two contacts are one, as readable text. Empty ones are left out.
 function Get-CardFields($C) {
-  $f = @{}; foreach ($k in 'displayName', 'companyName', 'jobTitle', 'department', 'emailAddresses', 'mobilePhone', 'businessPhones', 'homePhones', 'businessAddress', 'businessHomePage', 'personalNotes') { if ($C.ContainsKey($k)) { $v = Format-FieldValue $k $C[$k]; if ($v -ne '(empty)') { $f[$k] = $v } } }
+  $f = @{}; foreach ($k in $script:FieldLabels.Keys) { if ($k -eq 'categories') { continue }; if ($C.ContainsKey($k)) { $v = Format-FieldValue $k $C[$k]; if ($v -ne '(empty)') { $f[$k] = $v } } }
   $f
 }
-function Get-PersonCard($C) { @{ fields = (Get-CardFields $C); name = (Get-ContactName $C); company = [string]$C['companyName']; emails = @(@($C['emailAddresses']) | Where-Object { $_ }); phones = @(@($C['mobilePhone']) + @($C['businessPhones']) + @($C['homePhones']) | Where-Object { $_ }) } }
+function Get-PersonCard($C) { @{ private = [bool]$C['_private']; fields = (Get-CardFields $C); name = (Get-ContactName $C); company = [string]$C['companyName']; emails = @(@($C['emailAddresses']) | Where-Object { $_ }); phones = @(@($C['mobilePhone']) + @($C['businessPhones']) + @($C['homePhones']) | Where-Object { $_ }) } }
 
 # What the person chose in the window (or the console) for things only a person can decide. Kept in decisions.json until carried out.
-#   conflict:<sid>:<field> = mine | theirs        dup:<sid> = same:<my contact id> | different
+#   conflict:<sid>:<field> = mine | theirs        dup:<sid> = same:<my contact id> | different      use:<sid> = theirs (their emails and phones replace mine when linking)
 #   missing:<sid> = restore | delete | unshare     delete:<sid> = approve | keep  peer-older = accept
 function Set-PeerDecision($Store, [string]$Key, [string]$Value) {
   $d = Get-StoreJson $Store 'decisions.json'; if (-not $d) { $d = @{} }
@@ -344,6 +345,32 @@ function Set-CategoryWrite($Plan, $Me) {
   if (-not $op) { $op = New-Op @{ Kind = 'patch'; Side = 'A'; Id = $Me['_id']; Etag = $Me['_etag']; Contact = $Plan.Result.A; Desired = $Plan.Sid; Sid = $Plan.Sid; Linked = ($Me['_syncId'] -eq $Plan.Sid); Shared = $true; OtherCategories = @($Me['_otherCats']) }; $Plan.Ops = @($op) }
   if ($op.Fields -notcontains 'categories') { $op.Fields = @($op.Fields) + 'categories' }
   $Plan['ForceCategories'] = $true; $Plan
+}
+
+# Fields to write although their value counts as unchanged, or was chosen by a person before the two copies were linked
+function Set-FieldWrite($Plan, $Me, $Before, [string[]]$Fields) {
+  $op = @($Plan.Ops | Where-Object { $_.Kind -eq 'patch' })[0]
+  if (-not $op) { $op = New-Op @{ Kind = 'patch'; Side = 'A'; Id = $Me['_id']; Etag = $Me['_etag']; Contact = $Plan.Result.A; Desired = $Plan.Sid; Sid = $Plan.Sid; Linked = ($Me['_syncId'] -eq $Plan.Sid); Shared = $true; OtherCategories = @($Me['_otherCats']) }; $Plan.Ops = @($Plan.Ops) + $op }
+  $op.Fields = @(@($op.Fields) + $Fields | Where-Object { $_ } | Select-Object -Unique)
+  if ($Before) { $Plan.Cur['A'] = $Before }      # so the list shows what really changes
+  $Plan
+}
+$script:ReplaceFields = 'emailAddresses', 'businessPhones', 'homePhones'
+function Test-ListsDiffer($Mine, $Theirs) { foreach ($f in $script:ReplaceFields) { if (@($Theirs[$f] | Where-Object { $_ }).Count -and @($Mine[$f] | Where-Object { $_ }).Count -and -not (Test-ContactEqual @{ $f = $Mine[$f] } @{ $f = $Theirs[$f] })) { return $true } }; $false }
+# A phone number typed as bare digits takes the way somebody else wrote the same number, with its dashes or brackets. Never the other way round, so it settles.
+$script:Bare = '^\+?\d+$'
+function Test-KeepsDigits([string]$Bare, [string]$Formatted) { $a = $Bare -replace '\D', ''; $b = $Formatted -replace '\D', ''; if ($Bare.StartsWith('+')) { $a -eq $b } else { $b.EndsWith($a) } }
+function Get-TidyPhones($Mine, $Sides) {
+  $set = @{}
+  foreach ($f in 'mobilePhone', 'businessPhones', 'homePhones') {
+    $old = @($Mine[$f] | Where-Object { $_ }); if (-not $old.Count) { continue }; $changed = $false
+    $new = @(foreach ($v in $old) {
+      $better = $null
+      if ([string]$v -match $script:Bare) { foreach ($s in $Sides) { foreach ($o in @($s.Contact[$f] | Where-Object { $_ })) { if (-not $better -and [string]$o -notmatch $script:Bare -and (Get-Canon $f $o) -eq (Get-Canon $f $v) -and (Test-KeepsDigits ([string]$v) ([string]$o))) { $better = [string]$o } } } }
+      if ($better) { $changed = $true; $better } else { $v } })
+    if ($changed) { $set[$f] = $(if ($f -eq 'mobilePhone') { [string]$new[0] } else { [object[]]$new }) }
+  }
+  $set
 }
 
 # Merge what the others have into my copy of a contact. $List = their copies (Get-Side)
@@ -521,7 +548,7 @@ function Invoke-PeerSync {
   $dry = -not $liveOk; $summary.Mode = if ($dry) { 'dry-run' } else { 'live' }
   if (-not (& $Store.Lock 'run.lock' 30)) { $summary.Status = 'locked'; return $summary }
   $chg = New-Object System.Collections.ArrayList; $open = @(); $wc = @(); $review = @{}; $group = @(); $people = @(); $complete = $false; $pubCount = 0; $sent = @(); $script:PLogOwn = 0; $finished = $false
-  $attention = @{ conflicts = @(); duplicates = @(); missing = @(); deletes = @() }; $preview = @(); $sentDeletes = @(); $all = @{}      # everything the closing part reads exists from the start: a run cut off early must still give the lock back
+  $attention = @{ conflicts = @(); duplicates = @(); missing = @(); deletes = @() }; $preview = @(); $sentDeletes = @(); $all = @{}; $leftOut = @{}; $rewrite = @{}; $before = @{}      # everything the closing part reads exists from the start: a run cut off early must still give the lock back
   $ownSnap = $null; $onShared = $null      # what of mine is in the shared place
   $notDone = @{}      # planned, but not carried out in this run: must not be reported as done
   try {
@@ -595,6 +622,8 @@ function Invoke-PeerSync {
         $back = $many -and $pub.unshared.ContainsKey($sid)                           # I left this one, the rest go on sharing it: tagging my copy again joins them again
         if ($mine.ContainsKey($sid) -or $state.pairs.ContainsKey($sid) -or ($pub.unshared.ContainsKey($sid) -and -not $back) -or $pub.deleted.ContainsKey($sid) -or @($pub['sids']) -contains $sid) { continue }
         if ($marked.ContainsKey($sid) -and (Test-Marked $all[$sid].Contact $all[$sid].V $marked[$sid])) { continue }      # on its way out
+        $said = [string]$decisions["dup:$sid"]
+        if ($said -like 'same:*' -and @($own | Where-Object { $_['_id'] -eq $said.Substring(5) -and $_['_syncId'] -and $_['_syncId'] -ne $sid }).Count) { $leftOut[$sid] = $true; continue }
         $pc = $all[$sid].Contact; $hits = @{}; foreach ($k in @(Get-MatchKeys $pc)) { if ($index.ContainsKey($k)) { foreach ($it in $index[$k]) { $hits[$it['_id']] = $it } } }
         $same = @(); $maybe = @(); foreach ($it in $hits.Values) { switch (Compare-Person $pc $it) { 'same' { $same += , $it } 'maybe' { $maybe += , $it } } }
         if ($back) { $maybe = @(); $same = @($same | Where-Object { Test-Shared $_ }); if ($same.Count -ne 1) { continue } }
@@ -605,20 +634,35 @@ function Invoke-PeerSync {
         $d = [string]$decisions["dup:$sid"]
         if ($d -eq 'different') { [void]$cand.Remove($sid) }
         elseif ($d -like 'same:*') { $pick = @($cand[$sid].All | Where-Object { $_['_id'] -eq $d.Substring(5) })[0]
-          if ($pick -and -not $pick['_private'] -and -not $taken.ContainsKey($pick['_id'])) { $taken[$pick['_id']] = $sid; if (-not (Test-Shared $pick)) { $pick['categories'] = @('Shared'); $forceShared[$sid] = $true }; $mine[$sid] = $pick; [void]$cand.Remove($sid) } }
+          # "it is the same person" about a Private one: it stays private and theirs is not added beside it
+          if ($pick -and $pick['_private']) { $leftOut[$sid] = $true; [void]$cand.Remove($sid) }
+          elseif ($pick -and $taken.ContainsKey($pick['_id'])) { $leftOut[$sid] = $true; [void]$cand.Remove($sid) }      # two shared entries for one person: one link is all a contact can have
+          elseif ($pick) {
+            if ($decisions["use:$sid"] -eq 'theirs' -and (Test-ListsDiffer $pick $all[$sid].Contact)) {
+              $before[$sid] = $pick; $pick = Copy-Contact $pick
+              $rewrite[$sid] = @(foreach ($f in $script:ReplaceFields) { if (@($all[$sid].Contact[$f] | Where-Object { $_ }).Count) { $pick[$f] = $all[$sid].Contact[$f]; $f } })
+            }
+            $taken[$pick['_id']] = $sid; if (-not (Test-Shared $pick)) { $pick['categories'] = @('Shared'); $forceShared[$sid] = $true }; $mine[$sid] = $pick; [void]$cand.Remove($sid) } }
       }
       foreach ($sid in @($cand.Keys)) {
         $s = @($cand[$sid].Same)
         if ($s.Count -eq 1 -and (Test-Shared $s[0]) -and $claims[$s[0]['_id']] -eq 1 -and -not $taken.ContainsKey($s[0]['_id'])) { $taken[$s[0]['_id']] = $sid; $mine[$sid] = $s[0]; [void]$pub.unshared.Remove($sid); Add-PAudit @{ action = 'adopt-existing-pair'; sid = $sid } }
         elseif ($pub.unshared.ContainsKey($sid)) { }
         else { $review[$sid] = 'possible-duplicate'; foreach ($it in $cand[$sid].All) { if (-not $taken.ContainsKey($it['_id'])) { $taken[$it['_id']] = '?' } }      # '?' = hold my copy back too until a person has decided
-               $attention.duplicates += , @{ sid = $sid; by = (Join-Names @($sides[$sid] | ForEach-Object { $_.Who })); theirs = (Get-PersonCard $all[$sid].Contact); candidates = @($cand[$sid].All | ForEach-Object { $pcard = Get-PersonCard $_; $pcard['id'] = $_['_id']; $pcard }) }
+               $attention.duplicates += , @{ sid = $sid; by = (Join-Names @($sides[$sid] | ForEach-Object { $_.Who })); theirs = (Get-PersonCard $all[$sid].Contact); candidates = @($cand[$sid].All | ForEach-Object { $pcard = Get-PersonCard $_; $pcard['id'] = $_['_id']; $pcard['differs'] = [bool](Test-ListsDiffer $_ $all[$sid].Contact); $pcard }) }
                Add-PAudit @{ action = 'possible-duplicate:needs-human'; sid = $sid; matches = @($cand[$sid].All).Count } }
       }
       $newOwn = @($newOwn | Where-Object { -not $taken.ContainsKey($_['_id']) })
     }
     foreach ($it in $newOwn) { $mine[[guid]::NewGuid().ToString()] = $it }           # my brand-new shares: get a sync ID, published below
     $summary.Review = $review.Count
+    foreach ($sid in @($mine.Keys)) {
+      if (-not $sides.ContainsKey($sid) -or $mine[$sid]['_private'] -or -not (Test-Shared $mine[$sid])) { continue }
+      $tidy = Get-TidyPhones $mine[$sid] $sides[$sid]; if (-not $tidy.Count) { continue }
+      if (-not $before.ContainsKey($sid)) { $before[$sid] = $mine[$sid] }
+      $mine[$sid] = Copy-Contact $mine[$sid]; foreach ($f in @($tidy.Keys)) { $mine[$sid][$f] = $tidy[$f] }
+      $rewrite[$sid] = @(@($rewrite[$sid]) + @($tidy.Keys))
+    }
     # ---- what did I change myself since the last time? Those fields get a new version now.
     foreach ($k in $mine.Keys) {
       $was = $vers[$k]; if (-not $was -and $state.pairs.ContainsKey($k) -and $state.pairs[$k]['base']) { $was = @{ v = @{}; c = (Get-Canons $state.pairs[$k]['base']) } }      # first run after the update: what we had agreed on is nobody's edit
@@ -628,7 +672,7 @@ function Invoke-PeerSync {
     $sids = [ordered]@{}
     foreach ($k in $mine.Keys) { $sids[$k] = $true }
     foreach ($k in @($state.pairs.Keys) + @($pub.deleted.Keys)) { $sids[$k] = $true }
-    if ($group.Count) { foreach ($k in $all.Keys) { if (-not $review.ContainsKey($k)) { $sids[$k] = $true } } }
+    if ($group.Count) { foreach ($k in $all.Keys) { if (-not $review.ContainsKey($k) -and -not $leftOut.ContainsKey($k)) { $sids[$k] = $true } } }
 
     if ($Live) { Set-Stage $Store 3 }
     Write-Host '[3/5] Comparing your contacts with the others, one by one...' -ForegroundColor Cyan
@@ -642,7 +686,12 @@ function Invoke-PeerSync {
     $script:PItems = New-Object System.Collections.ArrayList; $script:PPlan = ''
     $plans = New-Object System.Collections.ArrayList
     foreach ($sid in @($sids.Keys)) {
-      $pl = Resolve-Contact $X $sid; if (-not $pl) { continue }
+      $pl = Resolve-Contact $X $sid
+      if ($rewrite.ContainsKey($sid) -and $mine.ContainsKey($sid)) {
+        if (-not $pl) { $pl = New-OwnPlan $sid $mine[$sid] $mine[$sid] $mine[$sid]; $pl['Who'] = $Label }
+        if (-not $pl.MarkDeleted -and -not $pl.Incoming -and -not $pl.Result.Unlinked) { $pl = Set-FieldWrite $pl $mine[$sid] $before[$sid] $rewrite[$sid] }
+      }
+      if (-not $pl) { continue }
       if ($pl.Cur['A'] -and $pl.Cur['A'].ContainsKey('_recovered')) { $pl = Set-CategoryWrite $pl $pl.Cur['A'] }
       if ($pl.Incoming -and -not $TakeDeletes -and $decisions["delete:$sid"] -ne 'approve') {      # the colleague deleted it: my copy only goes when I say so
         if (-not $state.held.ContainsKey($sid)) { $state.held[$sid] = $nowIso }; if ($SendOnly) { $summary.Waiting++ }
@@ -660,7 +709,7 @@ function Invoke-PeerSync {
     $attention.missing = @($X.Missing); $summary.Missing = @($X.Missing).Count; $summary.Held = @($attention.deletes).Count
 
     $kc = @{ create = 0; edit = 0; delete = 0; link = 0 }
-    foreach ($pl in $plans) { foreach ($o in $pl.Ops) { if ($o.Kind -eq 'create') { $kc.create++ } elseif ($o.Kind -eq 'delete') { $kc.delete++ } elseif ($o.Fields.Count) { $kc.edit++ } else { $kc.link++ } } }
+    foreach ($pl in $plans) { foreach ($o in $pl.Ops) { if ($o.Kind -eq 'create') { $kc.create++ } elseif ($o.Kind -eq 'delete') { $kc.delete++ } elseif ($o.Fields.Count -and -not ($rewrite.ContainsKey($pl.Sid) -and @(Get-ChangedFields $pl.Cur['A'] $pl.Result.A).Count -eq 0)) { $kc.edit++ } else { $kc.link++ } } }
     $summary.Planned = $kc.create + $kc.edit + $kc.delete + $kc.link
     $realWrites = $kc.create + $kc.edit + $kc.delete; $summary.Deletes = $kc.delete + ($X.OwnDeletes - @($plans | Where-Object { $_.MarkDeleted -and -not $_.Incoming }).Count)
     $nConf = 0; foreach ($pl in $plans) { $nConf += @($pl.Result.Conflicts).Count }
@@ -677,7 +726,8 @@ function Invoke-PeerSync {
     foreach ($pl in $plans) { if ($pl.Result.A -and (Test-Shared $pl.Result.A)) { $after[$pl.Sid] = Remove-Meta $pl.Result.A } else { [void]$after.Remove($pl.Sid) } }
     $oldPub = if ($ownSnap) { $ownSnap.Contacts } else { $null }; $peerC = if ($group.Count) { $h = @{}; foreach ($k in $all.Keys) { $h[$k] = $all[$k].Contact }; $h } else { $null }
     $unshNow = @(@($pub.unshared.Keys) + @($plans | Where-Object { $_.Result.Unlinked } | ForEach-Object { $_.Sid })); $delNow = @($plans | Where-Object { $_.MarkDeleted -and -not $_.Incoming } | ForEach-Object { $_.Sid })
-    $wouldSend = @(@($X.Extra) + @(Get-SentLines $oldPub $after $unshNow $delNow $Label $true $peerC))
+    $mineWas = @{}; foreach ($k in $mine.Keys) { $mineWas[$k] = Remove-Meta $(if ($before.ContainsKey($k)) { $before[$k] } else { $mine[$k] }) }
+    $wouldSend = @(@($X.Extra) + @(Get-SentLines $oldPub $after $unshNow $delNow $Label $true $peerC $mineWas))
     $preview = @($script:PItems.ToArray()); $script:PItems = $null
     $summary.In = @($preview | Where-Object { $_.dir -eq 'in' -and $_.kind -notin 'kept', 'link' }).Count; $summary.Out = @($preview | Where-Object { $_.dir -eq 'out' }).Count
     $summary.PreviewHash = Get-Sha256 ((@($preview | ForEach-Object { "$($_.dir)|$($_.kind)|$($_.name)|" + (@($_.details) -join '|') }) | Sort-Object) -join "`n")
@@ -743,6 +793,7 @@ function Invoke-PeerSync {
             if ($_.Exception.Message -like 'PRECONDITION*' -and $attempt -lt 2) {
               # Outlook changed this contact while we were working: read it again and merge again
               Add-PAudit @{ action = 'retry:etag-mismatch'; sid = $sid }
+              if ($rewrite.ContainsKey($sid)) { $skip = $true; break }      # a replacement or a reformatted number: the next run works it out afresh
               $fresh = ConvertTo-OwnView (& $Client.Get 'A' $plan.Cur['A']['_id'])
               if (-not $fresh -or $fresh['_deleteTag']) { $skip = $true; break }         # it disappeared or was tagged for deletion this very moment: next run decides
               if ($plan.ContainsKey('ForceCategories')) { $fresh['categories'] = @('Shared') }
@@ -785,7 +836,7 @@ function Invoke-PeerSync {
       foreach ($k in @($X.Used)) { [void]$decisions.Remove($k) }
       if ($DeletesOnly) { foreach ($k in @($decisions.Keys)) { if (-not $complete -and ($k -like 'delete:*' -or $k -like 'missing:*')) { [void]$decisions.Remove($k) } } }      # could not be carried out now, and must not happen later unseen
       if ($complete -and $group.Count) { foreach ($k in @($decisions.Keys)) { if ($k -like 'delete:*' -and (-not $marked.ContainsKey($k.Substring(7)) -or -not $mine.ContainsKey($k.Substring(7)))) { [void]$decisions.Remove($k) } } }      # an old OK must never apply to a later delete
-      foreach ($k in @($decisions.Keys)) { if ($k -like 'dup:*' -and $state.pairs.ContainsKey($k.Substring(4))) { [void]$decisions.Remove($k) } }
+      foreach ($k in @($decisions.Keys)) { if (($k -like 'dup:*' -or $k -like 'use:*') -and $state.pairs.ContainsKey($k.Substring(4))) { [void]$decisions.Remove($k) } }
       foreach ($q in $group) { $state.peerGenerations[$q.Who] = $q.Snap.Generation }; if ($group.Count -and $acceptOlder) { [void]$decisions.Remove('peer-older') }
       $state['journal'] = @{}; $state['review'] = $review
       Save-Memory $Store $state $vers; if ($decisions.Count -ne $had) { Set-StoreJson $Store 'decisions.json' $decisions }       # Outlook is changed now: remember that BEFORE trying to publish
@@ -819,7 +870,7 @@ function Invoke-PeerSync {
       foreach ($k in @($contacts.Keys)) { $vers[$k] = Update-OwnVersions $vers[$k] $contacts[$k] $state['pc']; $packed[$k] = Compress-Versions $vers[$k].v $vers[$k].c }      # the versions have to fit exactly what is published
       foreach ($k in @($vers.Keys)) { if (-not $contacts.ContainsKey($k) -and -not $state.pairs.ContainsKey($k)) { [void]$vers.Remove($k) } }
       $delMap = @{}; foreach ($k in $pub.deleted.Keys) { $dg = [string]$pub.deleted[$k]['digest']; $delMap[$k] = @{ d = $(if ($dg -match '^[0-9a-f]{64}$') { $dg } else { Get-Sha256 $dg }); v = $pub.deleted[$k]['v'] } }
-      $sent = @(@($X.Extra) + @(Get-SentLines $oldPub $contacts @($pub.unshared.Keys) $delNow $Label $false $peerC))
+      $sent = @(@($X.Extra) + @(Get-SentLines $oldPub $contacts @($pub.unshared.Keys) $delNow $Label $false $peerC $mineWas))
       $h = Get-SnapshotDigest $contacts @($pub.unshared.Keys) $delMap $packed
       $stale = -not $pub.ContainsKey('at') -or -not $pub['at'] -or ((Get-Date).ToUniversalTime() - [datetime]::Parse($pub['at']).ToUniversalTime()).TotalHours -gt 20    # refresh now and then, so the colleague can see I am still syncing
       $origins = @{}; foreach ($k in $contacts.Keys) { $f = [string]$fsel.Mine[$k]['_from']; if ($f -eq 'me') { $origins[$k] = $Me } elseif ($f -match $script:Address) { $origins[$k] = $f } }
