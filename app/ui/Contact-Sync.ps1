@@ -558,9 +558,9 @@ function Start-Deletes {
 function Update-Health([switch]$Task, [switch]$NoTask) {
   $S.HealthAt = Get-Date; $S.Health = Get-Health $S.Store
   if (-not $NoTask -and ($Task -or ((Get-Date) - $S.TaskAt).TotalMinutes -gt 30)) { $S.TaskAt = Get-Date; $S.Task = Get-AutoSyncInfo; if ($S.Task -and ($S.Task.moved -or $S.Task.old) -and -not $TestHook) { try { Enable-AutoSync $CodeDir; $S.Task = Get-AutoSyncInfo } catch {} } }      # the program was moved to another folder and Windows still started it at the old place, or the task is from an older version
-  $S.Issues = @(Get-Issues $S.Health (Format-Said (Get-Colleague)) $S.PeerLast $S.Task -Silent $(if ((Test-Group) -and $S.PeerLastWho) { Get-Name $S.PeerLastWho }) -Bad $(if (Test-Group) { Join-Names @($S.Bad | ForEach-Object { Get-Name $_ }) })); Update-Badges
-  $i = @($S.Issues | Where-Object { $_.level -eq 'bad' -or $_.id -in 'offline', 'busy' })[0]; $id = if ($i) { $i.id } else { '' }
-  if ($id -ne $S.ToldIssue) { $S.ToldIssue = $id; if ($id -and $S.Page -ne 'ActivityPage') { Show-Toast 'warn' "$($i.title). $($i.text)"; Show-Alert $i.title $i.text } }
+  $S.Issues = @(Get-Issues $S.Health (Format-Said (Get-Colleague)) $S.PeerLast $S.Task -Silent $(if ((Test-Group) -and $S.PeerLastWho) { Get-Name $S.PeerLastWho }) -Bad $(if (Test-Group) { Join-Names @($S.Bad | ForEach-Object { Get-Name $_ }) })); foreach ($l in @($S.Issues | Where-Object { $_.id -eq 'lists' })) { $t = $l.text; if ($S.Cfg -and $S.Cfg['me']) { $t = [regex]::Replace($t, '(?<![\w.@-])' + [regex]::Escape($S.Cfg['me']) + '(?![\w-])', 'you') }; $l.text = Format-Who $t }; Update-Badges
+  $i = @($S.Issues | Where-Object { $_.level -eq 'bad' -or $_.id -in 'offline', 'busy', 'lists' })[0]; $id = if ($i) { $i.id } else { '' }
+  if ($id -ne $S.ToldIssue) { $S.ToldIssue = $id; if ($id -and $S.Page -ne 'ActivityPage') { $say = if ($id -eq 'lists') { 'The Activity page says who is missing.' } else { $i.text }; Show-Toast 'warn' "$($i.title). $say"; Show-Alert $i.title $say } }
 }
 # A Windows notification while the window is minimised or behind something else
 function Show-Alert([string]$Title, [string]$Text) {
@@ -791,7 +791,7 @@ function Save-Setup {
   if ($e) { $ui.SetupError.Text = $e; return }
   $c = if ($S.Cfg) { $S.Cfg } else { @{} }; $c['me'] = $me; $c.Remove('peer'); $c.Remove('peers'); if ($pe.Count -eq 1) { $c['peer'] = $pe[0] } else { $c['peers'] = $pe }; if ($si) { $c['sharePointSite'] = $si }
   if ($cl) { $c['clientId'] = $cl; $c['sitesSelected'] = $true } else { $c.Remove('clientId'); $c.Remove('sitesSelected') }; if ($te) { $c['tenant'] = $te } else { $c.Remove('tenant') }
-  Stop-Watcher; Stop-Fresh; $S.Fails = 0; $S.Group = @(); $S.Bad = @(); if ($S.Store) { [IO.File]::Delete((Join-Path $S.Store.Root 'notsent.txt')) }; $S.NotBefore = [datetime]::MinValue; $S.Pending = @{ deletes = @(); missing = @(); sent = @() }; $S.DelChoices.Clear(); Update-Badges; [IO.File]::WriteAllText((Find-Config), ($c | ConvertTo-Json)); [void](Read-Config); $S.View = $null; $S.People = $null; $S.Shares.Clear(); Show-View; Show-Toast 'good' 'Settings saved'
+  Stop-Watcher; Stop-Fresh; $S.Fails = 0; $S.Group = @(); $S.Bad = @(); if ($S.Store) { [IO.File]::Delete((Join-Path $S.Store.Root 'notsent.txt')); [IO.File]::Delete((Join-Path $S.Store.Root 'lists.json')) }; $S.NotBefore = [datetime]::MinValue; $S.Pending = @{ deletes = @(); missing = @(); sent = @() }; $S.DelChoices.Clear(); Update-Badges; [IO.File]::WriteAllText((Find-Config), ($c | ConvertTo-Json)); [void](Read-Config); $S.View = $null; $S.People = $null; $S.Shares.Clear(); Show-View; Show-Toast 'good' 'Settings saved'
 }
 
 # ---------------------------------------------------------------- buttons

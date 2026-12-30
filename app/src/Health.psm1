@@ -64,6 +64,7 @@ function Get-Health($Store, [datetime]$Now = (Get-Date).ToUniversalTime()) {
     if ($e['status'] -in $script:Fine) { $h.lastOk = ([datetime]$e['at']).ToUniversalTime(); if ($h.fails -eq 0 -and $e['status'] -eq 'errors') { $h.failed = [int]$e['failed'] }; break }
     $h.fails++; $h.since = ([datetime]$e['at']).ToUniversalTime(); if ($h.fails -eq 1) { $h.failKind = $(if ($e['status'] -eq 'failed') { [string]$e['failKind'] } else { [string]$e['status'] }) }
   }
+  $h.lists = @(); try { $f = Join-Path $Store.Root 'lists.json'; if ([IO.File]::Exists($f)) { $h.lists = @(([IO.File]::ReadAllText($f) | ConvertFrom-Json).gaps | Where-Object { $_ }) } } catch {}
   $h.downHours = if ($h.fails) { ($Now - $(if ($h.lastOk) { $h.lastOk } else { $h.since })).TotalHours } else { 0 }
   $h
 }
@@ -75,6 +76,11 @@ function Get-Issues($Health, [string]$Peer, [string]$PeerLast, $Task, [datetime]
     if ($k -ne 'peer-snapshot-invalid' -or $Health.fails -ge 3) { @{ level = 'warn'; id = $k; title = "$Bad's file cannot be used"; text = $(switch ($k) { 'peer-snapshot-newer' { "$Bad has a newer version of Contact Sync. Update this PC too." } 'peer-snapshot-outdated' { "$Bad still has an older version of Contact Sync. Update that PC too; until then nothing is received from there." } 'peer-snapshot-old' { "It is older than the one you had. Ask $Bad to sync once; that repairs it." } default { "It has been incomplete or damaged $($Health.fails) times in a row. Ask $Bad to sync once." } }) } } }
   elseif ($Health.fails -and ($k -notin 'offline', 'busy' -or $Health.fails -ge 3 -or $Health.downHours -ge 24)) { @{ level = $(if ($Health.downHours -ge 24 -or $k -notin 'offline', 'busy') { 'bad' } else { 'warn' }); id = $k; title = "Syncing does not work at the moment"; text = (Format-Failure $k) } }
   if ($Health.failed) { @{ level = 'warn'; id = 'errors'; title = "$($Health.failed) contact(s) could not be updated"; text = 'Everything else was synced. They are tried again at every sync. Open the full log to see which ones.' } }
+  if (@($Health['lists'] | Where-Object { $_ }).Count) {
+    $said = @(foreach ($g in @($Health['lists'] | Where-Object { $_ })) {
+      if (@($g.missing | Where-Object { $_ }).Count) { "$($g.who) does not list $(@($g.missing) -join ' or ')." }
+      if (@($g.extra | Where-Object { $_ }).Count) { "$($g.who) also lists $(@($g.extra) -join ' and '), who is not on your list: what you share can reach them." } })
+    @{ level = 'warn'; id = 'lists'; title = 'Your lists of colleagues do not match'; text = "$($said -join ' ') Contacts can still travel through the others, but later, and a delete is not asked of everybody directly. Everybody should list all the others on the Settings page." } }
   if ($Task -and -not $Task.works) { @{ level = 'warn'; id = 'task'; title = 'The automatic sync does not start'; text = 'Switch Sync automatically off and on again (bottom left). That sets it up anew.' } }
   if ($PeerLast -and ($Now - ([datetime]$PeerLast).ToUniversalTime()).TotalDays -ge 7) { @{ level = 'warn'; id = 'peer-silent'; title = "Nothing new from $Silent for $([int][Math]::Floor(($Now - ([datetime]$PeerLast).ToUniversalTime()).TotalDays)) days"; text = "Your changes are ready, but $Silent only gets them after a sync. Ask whether everything works there." } }
 }
@@ -82,7 +88,7 @@ function Get-Issues($Health, [string]$Peer, [string]$PeerLast, $Task, [datetime]
 function Get-Notice($Health, $Issues, [string[]]$Todo) {
   foreach ($i in @($Issues | Where-Object { $_ })) {
     if ($i.id -in 'offline', 'busy' -and $Health.downHours -lt 24) { continue }
-    if ($i.id -in 'peer-silent', 'task') { continue }
+    if ($i.id -in 'peer-silent', 'task', 'lists') { continue }
     return @{ title = "Contact Sync: $($i.title.Substring(0, 1).ToLower() + $i.title.Substring(1))"; text = "$($i.text) Click to open."; key = "problem:$($i.id)"; hours = 24 }
   }
   if (@($Todo | Where-Object { $_ }).Count) { return @{ title = 'Contact Sync needs you'; text = ($Todo -join ', ') + '. Click to open.'; key = "todo:$($Todo -join '|')"; hours = 24 } }
