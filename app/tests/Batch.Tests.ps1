@@ -23,7 +23,7 @@ function Toast { if ($ui.Toasts.Children.Count) { $ui.Toasts.Children[$ui.Toasts
 function Find-Part($e, $type) { if ($e -is $type) { return $e }; for ($i_ = 0; $i_ -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($e); $i_++) { $r_ = Find-Part ([Windows.Media.VisualTreeHelper]::GetChild($e, $i_)) $type; if ($r_) { return $r_ } } }
 function Row-Part($name, $type) { $win.UpdateLayout(); $o = @($ui.PeopleList.ItemsSource | Where-Object { $_.name -eq $name })[0]; $ui.PeopleList.ScrollIntoView($o); $win.UpdateLayout(); Find-Part ($ui.PeopleList.ItemContainerGenerator.ContainerFromItem($o)) $type }
 $steps = @(
-  { Press $ui.PrimaryBtn },
+  { Say "v0=$($ui.VersionText.Text)"; Show-Version 'v999.0.0'; Say "v1=$($ui.VersionText.Text)"; Show-Version "v$Version"; Say "v2=$($ui.VersionText.Text)"; Show-Version 'junk'; Say "v3=$($ui.VersionText.Text) asked=$([bool]$S.Asked)"; Press $ui.PrimaryBtn },
   { $script:wait = 'x' },
   { Say "waiting=$(Get-PendingCount)"; Press $ui.DeletesBtn; $b = @(All-Buttons $ui.DeletesBody.Children[2]); Say "bulk=$(($b | ForEach-Object { $_.Content }) -join '/') find=$($ui.DeletesFindRow.Visibility)"; Press $b[1]; Say "allkeep=$(@($S.DelChoices.Values | Where-Object { $_ -eq 'keep' }).Count) $($ui.PrimaryBtn.Content)"; Press $b[0]; Shot 'b1-deletes'
     $ui.DeletesSearch.Text = 'old 1'; $findTimer.Stop(); Show-Deletes; $f = @(All-Buttons $ui.DeletesBody.Children[1]) + @(All-Buttons $ui.DeletesBody.Children[2]); Say "narrow=$(($f | Where-Object { $_.Content -is [string] } | ForEach-Object { $_.Content }) -join '/')"; Press @($f | Where-Object { $_.Content -like 'Choose keep*' })[0]
@@ -67,6 +67,7 @@ Check ($t -match 'restorebulk=Visible' -and $t -match 'off=0 False') 'restore: e
 Check ($t -match 'page1=300 Switch on the 300 listed' -and $t -match 'page2=300 Switch on the 600 listed' -and $t -match 'page3=650 650 Switch on all 650') 'restore: only what is listed can be switched on'
 Check ($t -match 'lost=Put back all 12/I meant to delete all 12/Only Pat keeps all 12 12' -and $t -match 'dialog=Carry out 12 choices\? \| 12 contacts you removed will stay out') 'bulk answers for removed contacts are asked about too'
 Check ($t -match 'label=Leave 12 to Pat') 'the button says what it will do'
+Check ($t -match 'v0=Version \d+\.\d+\.\d+\s' -and $t -match 'v1=Version \S+ Update available: 999\.0\.0' -and $t -match 'v2=Version \S+, up to date' -and $t -match 'v3=Version \d+\.\d+\.\d+ asked=False') 'the version is shown, a newer release is pointed out, and tests do not ask GitHub'
 Check ($t -notmatch 'HOOK ERROR|TIMEOUT') 'no errors in the window'
 if ($fail) { $t; $log }
 "$pass passed, $fail failed"; if ($fail) { exit 1 }
