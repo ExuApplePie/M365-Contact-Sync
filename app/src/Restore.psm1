@@ -25,6 +25,7 @@ function Invoke-RestoreItem($Client, $Item, $State) {
     $p = $State['published']; $has = { param($k) $p.ContainsKey($k) -and $p[$k] -and $p[$k].ContainsKey($sid) }
     $linked = (@($p['sids']) -contains $sid -or ($State.ContainsKey('pairs') -and $State['pairs'].ContainsKey($sid))) -and -not (& $has 'deleted') -and -not (& $has 'unshared')
   }
+  if (($sid -or $b['_wasLinked']) -and -not $b['_from']) { $b['_from'] = 'unknown' }      # it may have come from a colleague: not to be shown as made by me
   $b['categories'] = Get-PlainCategories $b $(if ($linked) { @('Deleted') } else { @('Shared', 'Deleted') })
   [void](& $Client.Create 'A' $b $(if ($linked) { $sid } else { $null }))
   if ($linked) { 'put back, still shared' } else { 'put back as a private contact' }

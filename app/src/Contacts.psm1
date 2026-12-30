@@ -12,6 +12,16 @@ function ConvertTo-AddressText($Parts) { $h = [ordered]@{}; foreach ($p in $scri
 # One value as plain text, to see whether it is still what the person had in front of them
 function Get-Plain([string]$Field, $V) { if ($Field -eq 'businessAddress') { $V = if ($V -is [System.Collections.IDictionary]) { ConvertTo-AddressText $V } else { ConvertTo-AddressText (ConvertTo-AddressParts ([string]$V)) } }; ((@($V) | Where-Object { $_ }) -join "`n").Replace("`r`n", "`n").Trim() }
 
+# Outlook's dates for this mailbox's copy, and who it came from: "Added by you 3 Mar 2024  |  changed 12 Dec 2024", "From pat@..., arrived 3 Mar 2024".
+# A contact that was shared before the app noted this has no 'from' and could be either: then only the date is said.
+function ConvertTo-Instant($V) { $d = [datetimeoffset]::MinValue; if ([datetimeoffset]::TryParse([string]$V, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d)) { $d.ToUniversalTime().ToString('s') } else { '' } }
+function Format-Day($S) { if ($S) { [datetime]::SpecifyKind([datetime]$S, 'Utc').ToLocalTime().ToString('d MMM yyyy', [Globalization.CultureInfo]::InvariantCulture) } else { '' } }
+function Format-Dates($C) {
+  $a = Format-Day (ConvertTo-Instant $C['_created']); $m = Format-Day (ConvertTo-Instant $C['_modified']); $from = [string]$C['_from']
+  $first = if (-not $a) { if ($from -and $from -ne 'me' -and $from -ne 'unknown') { "From $from" } } elseif ($from -eq 'me' -or (-not $from -and -not $C['_syncId'] -and -not $C['_wasLinked'])) { "Added by you $a" } elseif ($from -and $from -ne 'unknown') { "From $from, arrived $a" } else { "Added $a" }
+  (@($first, $(if ($m -and $m -ne $a) { "changed $m" })) -ne $null) -join '  |  '
+}
+
 function ConvertTo-PersonRow($C) {
   $name = Get-PersonName $C; $private = [bool]$C['_private']; $shared = (Test-Tag $C 'Shared') -and -not $private; $going = $shared -and (Test-Tag $C 'Deleted')
   $f = @{}; foreach ($k in $script:Text) { $f[$k] = [string]$C[$k] }; foreach ($k in $script:Lists) { $f[$k] = @(@($C[$k]) | Where-Object { $_ } | ForEach-Object { [string]$_ }) }; $f['businessAddress'] = ConvertTo-AddressParts ([string]$C['businessAddress'])
@@ -19,6 +29,7 @@ function ConvertTo-PersonRow($C) {
   $phones = @(@($f.mobilePhone) + $f.businessPhones + $f.homePhones | Where-Object { $_ })
   @{ id = [string]$C['_id']; etag = [string]$C['_etag']; name = $name; initials = $ini.ToUpper(); shared = $shared; canShare = (-not $private -and -not $going); linked = [bool]$C['_syncId']; going = $going
      line = (@($f.jobTitle, $f.companyName, $(@($f.emailAddresses) + $phones | Select-Object -First 1)) | Where-Object { $_ -and $_ -ne $name }) -join '  |  '
+     dates = (Format-Dates $C); created = (ConvertTo-Instant $C['_created']); modified = (ConvertTo-Instant $C['_modified'])
      badge = $(if ($going) { 'Deleted at the next sync' } elseif ($private) { 'Private in Outlook' } else { '' })
      search = ((@($name, $f.givenName, $f.surname, $f.companyName, $f.jobTitle, $f.department) + $f.emailAddresses) -join ' ').ToLowerInvariant(); digits = (@($phones | ForEach-Object { $_ -replace '\D', '' }) -join ' '); fields = $f }
 }
@@ -27,7 +38,7 @@ function Set-Tag($C, [string]$Tag, [bool]$On) { $t = @(Get-Tags $C | Where-Objec
 function Get-Now($Client, [string]$Id) { $c = & $Client.Get 'A' $Id; if (-not $c) { throw 'This contact is no longer in your Outlook contacts. Press Refresh to see the current list.' }; $c }
 # Outlook's answer to a change can leave out the sync link and the Private flag; neither changes here, so they are carried over.
 function Save-Now($Client, $C, [string[]]$Fields) {
-  try { $r = & $Client.Patch 'A' $C['_id'] $C $Fields $C['_etag'] $null; foreach ($k in '_syncId', '_private') { $r[$k] = $C[$k] }; $r } catch { if ($_.Exception.Message -match 'PRECONDITION') { throw 'This contact was changed in Outlook at the same moment. Nothing was saved; please try again.' }; throw }
+  try { $r = & $Client.Patch 'A' $C['_id'] $C $Fields $C['_etag'] $null; foreach ($k in '_syncId', '_private', '_from', '_wasLinked') { $r[$k] = $C[$k] }; $r } catch { if ($_.Exception.Message -match 'PRECONDITION') { throw 'This contact was changed in Outlook at the same moment. Nothing was saved; please try again.' }; throw }
 }
 function Read-Fields($Fields) { $o = @{}; foreach ($k in $Fields.Keys) { if ($k -in $script:Lists) { $o[$k] = @(@($Fields[$k]) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }) } elseif ($k -eq 'businessAddress') { $o[$k] = ConvertTo-AddressText $Fields[$k] } elseif ($k -in $script:Text) { $o[$k] = ([string]$Fields[$k]).Trim() } }; $o }
 
@@ -52,12 +63,15 @@ function Invoke-ContactChange($Client, $Store, $Change) {
       $out.rows += , (ConvertTo-PersonRow $c)
     }
     'share' {
-      $done = 0; $all = @($Change['items']).Count
+      $done = 0; $all = @($Change['items']).Count; $owed = $false; $inRow = 0
       foreach ($i in @($Change['items'])) {
-        $nm = [string]$i['name']; if ($all -gt 1) { try { & $Store.PutText 'progress.txt' "0 $done $all" } catch {} }; $done++      # the window shows how far it is
+        $nm = [string]$i['name']; if ($inRow -ge 5) { $out.failed += "${nm}: not tried, saving kept failing"; continue }
+        if ($all -gt 1) { try { & $Store.PutText 'progress.txt' "0 $done $all" } catch {} }; $done++      # the window shows how far it is
         try { $c = Copy-Contact (Get-Now $Client ([string]$i['id'])); if ($c['_private'] -and $i['on']) { throw 'It is marked Private in Outlook.' }
-              if ((Test-Tag $c 'Shared') -ne [bool]$i['on']) { Set-Tag $c 'Shared' ([bool]$i['on']); $c = Save-Now $Client $c @('categories') }; $out.rows += , (ConvertTo-PersonRow $c) }
-        catch { $out.failed += "${nm}: $($_.Exception.Message)" }
+              if ((Test-Tag $c 'Shared') -ne [bool]$i['on']) { Set-Tag $c 'Shared' ([bool]$i['on']); $c = Save-Now $Client $c @('categories')
+                if (-not $owed) { $owed = $true; try { & $Store.PutText 'unsent.txt' 'A save still has to be sent.' } catch {} } }      # noted at once: the window may be closed before the batch is done
+              $out.rows += , (ConvertTo-PersonRow $c); $inRow = 0 }
+        catch { $inRow++; $out.failed += "${nm}: $($_.Exception.Message)" }
       }
     }
     'keep' { $c = Copy-Contact (Get-Now $Client $id); Set-Tag $c 'Deleted' $false; $out.rows += , (ConvertTo-PersonRow (Save-Now $Client $c @('categories'))) }
@@ -82,8 +96,8 @@ function Invoke-ContactChange($Client, $Store, $Change) {
 }
 
 # The list as the window shows it, kept (encrypted) so that the page opens at once. Left alone when nothing changed, so the window can see that from the file.
-function Read-ContactView([string]$DataDir, [string]$Me) { $v = Read-Cache (Join-Path $DataDir 'contacts-view.cache') "1|$Me"; if ($v) { , @(@($v.items) | Where-Object { $_ }) } else { $null } }
-function Save-ContactView([string]$DataDir, [string]$Me, $Rows) { if (-not (Write-Cache (Join-Path $DataDir 'contacts-view.cache') "1|$Me" @{ items = @($Rows) })) { throw 'The list of contacts could not be saved on this PC. Please try again.' } }
+function Read-ContactView([string]$DataDir, [string]$Me) { $v = Read-Cache (Join-Path $DataDir 'contacts-view.cache') "2|$Me"; if ($v) { , @(@($v.items) | Where-Object { $_ }) } else { $null } }
+function Save-ContactView([string]$DataDir, [string]$Me, $Rows) { if (-not (Write-Cache (Join-Path $DataDir 'contacts-view.cache') "2|$Me" @{ items = @($Rows) })) { throw 'The list of contacts could not be saved on this PC. Please try again.' } }
 function Update-ContactView([string]$DataDir, [string]$Me, $Result) {      # after a change: the next start must not show what it was before
   $old = Read-ContactView $DataDir $Me; if ($null -eq $old) { return }
   $gone = @{}; foreach ($i in @($Result.removed)) { $gone[[string]$i] = 1 }; foreach ($r in @($Result.rows)) { $gone[[string]$r.id] = 1 }

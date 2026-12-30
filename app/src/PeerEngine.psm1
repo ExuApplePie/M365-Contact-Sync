@@ -710,6 +710,11 @@ function Invoke-PeerSync {
         for ($attempt = 0; $attempt -lt 3; $attempt++) {
           try {
             foreach ($op in $plan.Ops) {
+              # Who it came from goes on the contact itself, so that it survives a new PC: the others' names for one I receive, 'me' for one of mine that gets shared.
+              if ($op.Kind -eq 'create') { $from = Join-Names @(@($plan['List']) | Where-Object { $_ } | ForEach-Object { $_.Who }); $op.Contact['_from'] = $(if ($from) { $from } else { $Peer }) }
+              elseif ($op.Kind -eq 'patch' -and $op.Desired -and -not $op.Linked -and $plan.Cur['A'] -and -not $plan.Cur['A']['_from'] -and -not $plan.Cur['A']['_wasLinked'] -and -not $plan.Cur['A']['_recovered']) { $op.Contact['_from'] = 'me' }      # one that was shared before could have been received
+              # Taking the link off: say on the contact that its origin is unknown, in case Outlook drops an emptied link altogether.
+              if ($op.Kind -eq 'patch' -and $null -ne $op.Desired -and -not $op.Desired -and $plan.Cur['A'] -and -not $plan.Cur['A']['_from']) { $op.Contact['_from'] = 'unknown' }
               Add-PAudit @{ action = $op.Kind; sid = $sid; fields = @($op.Fields); linked = [bool]$op.Linked; shared = [bool]$op.Shared }
               $w = ConvertTo-OwnView (Invoke-Op $Client $op); $summary.Writes++
             }
@@ -807,7 +812,7 @@ function Invoke-PeerSync {
       try { & $Store.PutText 'notsent.txt' "$($summary.NotSent)" } catch {}
       $pub['sids'] = @($contacts.Keys); Save-Memory $Store $state $vers
       } catch {      # Outlook is already changed: say so, and leave a note that sending is still owed
-        $summary.NotUploaded = $true; $sent = @(); try { & $Store.PutText 'unsent.txt' 'Changes still have to be sent.' } catch {}
+        if (-not $summary.Uploaded) { $summary.NotUploaded = $true; $sent = @(); try { & $Store.PutText 'unsent.txt' 'Changes still have to be sent.' } catch {} }
         throw
       }
     }
