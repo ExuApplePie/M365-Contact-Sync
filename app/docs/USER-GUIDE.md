@@ -64,7 +64,7 @@ The same page lists contacts that disappeared from your own Outlook. Your collea
 - **Add somebody** (five people at most): give them access to the SharePoint site, add their address to everybody's **Settings**, and set up their PC. They receive **every** contact the group shares, including notes.
 - **Remove somebody:** take their address out of everybody's **Settings** and take away their access to the SharePoint site. They keep the contacts already in their Outlook. Their `snapshot-<address>.json` and `history-<address>.txt` stay in the SharePoint folder until you delete them.
 
-Everybody should list all the others. If somebody is missing from a list, their changes still arrive through the others, but later.
+Everybody should list all the others. If somebody is missing from a list, their changes still arrive through the others, but later, and everything you share can still reach them. The app warns you (on the **Activity** page) when the lists do not match, once everybody has this version and has synced.
 
 ## Is everything working?
 

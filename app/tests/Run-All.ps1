@@ -24,7 +24,8 @@ while ($todo.Count -or $running.Count) {
   while ($todo.Count -and $running.Count -lt $Jobs) {
     $t = $todo.Dequeue(); $t.log = Join-Path $Logs "$($t.name).log"; $t.clock = [Diagnostics.Stopwatch]::StartNew()
     $i = New-Object Diagnostics.ProcessStartInfo 'cmd.exe'; $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.WorkingDirectory = [IO.Path]::GetTempPath()
-    $i.Arguments = "/d /s /c `"powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot "$($t.file).ps1")`" $($t.more) > `"$($t.log)`" 2>&1`""
+    $script = (Join-Path $PSScriptRoot "$($t.file).ps1") -replace "'", "''"      # started the way GitHub starts them (-Command, not -File): errors inside modules behave differently
+    $i.Arguments = "/d /s /c `"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"`$global:LASTEXITCODE = 0; & '$script' $($t.more); exit `$LASTEXITCODE`" > `"$($t.log)`" 2>&1`""
     $t.proc = [Diagnostics.Process]::Start($i); $running += $t
   }
   Start-Sleep -Milliseconds 300

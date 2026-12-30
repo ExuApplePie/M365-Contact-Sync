@@ -108,8 +108,8 @@ function Get-MapText($H) { if ($H) { @($H.Keys | Sort-Object | ForEach-Object { 
 function Get-SnapshotDigest($Contacts, $Unshared, $Deleted, $Versions) {
   Get-Sha256 ((@($Contacts.Keys | Sort-Object | ForEach-Object { "$_>" + (Get-ContactDigest $Contacts[$_]) + '>' + (Get-MapText $Versions[$_]) }) -join "`n") + "`nU:" + (@($Unshared | Sort-Object) -join ',') + "`nD:" + (@($Deleted.Keys | Sort-Object | ForEach-Object { "$_=$($Deleted[$_].d);$(Get-MapText $Deleted[$_].v)" }) -join ','))
 }
-function New-SnapshotText([string]$Owner, [int]$Generation, $Contacts, $Unshared, $Deleted, $Versions, [string]$Pc) {
-  $payload = @{ contacts = $Contacts; versions = $Versions; unshared = @($Unshared); deleted = $Deleted; pc = $Pc } | ConvertTo-Json -Depth 20 -Compress
+function New-SnapshotText([string]$Owner, [int]$Generation, $Contacts, $Unshared, $Deleted, $Versions, [string]$Pc, $Origins = @{}, $Lists = @()) {      # origins: who made each contact; lists: whom I list. Older versions skip both.
+  $payload = @{ contacts = $Contacts; versions = $Versions; unshared = @($Unshared); deleted = $Deleted; pc = $Pc; origins = $Origins; lists = @($Lists) } | ConvertTo-Json -Depth 20 -Compress
   @{ version = 3; owner = $Owner; generation = $Generation; generated = (Get-Date).ToUniversalTime().ToString('o')
      count = @($Contacts.Keys).Count; sha256 = (Get-Sha256 $payload); payload = $payload } | ConvertTo-Json -Depth 5
 }
@@ -124,7 +124,26 @@ function Read-Snapshot([string]$Text, [string]$ExpectedOwner, [switch]$Mine) {
   if (@($p['contacts'].Keys).Count -ne [int]$o.count) { throw 'snapshot count mismatch' }
   foreach ($k in @($p['contacts'].Keys)) { $p['contacts'][$k] = Limit-Categories $p['contacts'][$k] }      # other people's own categories are none of my business
   foreach ($k in @($p['deleted'].Keys)) { if ($p['deleted'][$k] -is [string]) { $p['deleted'][$k] = @{ d = $p['deleted'][$k]; v = $null } } }      # my own file from before version 3
-  @{ Generated = [string]$o.generated; Generation = [int]$o.generation; Contacts = $p['contacts']; Versions = $p['versions']; Unshared = @($p['unshared'] | Where-Object { $_ }); Deleted = $p['deleted']; Pc = [string]$p['pc']; Old = ($o.version -ne 3); Hash = $o.sha256 }
+  @{ Generated = [string]$o.generated; Generation = [int]$o.generation; Contacts = $p['contacts']; Versions = $p['versions']; Unshared = @($p['unshared'] | Where-Object { $_ }); Deleted = $p['deleted']; Pc = [string]$p['pc']; Origins = $(if ($p['origins'] -is [Collections.IDictionary]) { $p['origins'] } else { @{} }); Lists = @(@($p['lists']) | Where-Object { Test-Address $_ } | Select-Object -First 10); Old = ($o.version -ne 3); Hash = $o.sha256 }
+}
+$script:Address = '^[^\s,;]+@[^\s,;]+$'
+function Test-Address($A) { $A -is [string] -and $A.Length -le 254 -and $A -match $script:Address }      # what another person's file says is not taken on trust
+# Who made a contact that arrives. Somebody who says "I did" is believed first: the one who hands it over may only be passing it on.
+function Get-Origin($Group, [string]$Sid, [string]$Me, $Senders) {
+  $claims = @{}; foreach ($q in @($Group)) { $o = [string]$q.Snap.Origins[$Sid]; if (Test-Address $o) { $claims[$q.Who] = $o } }
+  $own = @($claims.Keys | Where-Object { $claims[$_] -eq $_ } | Sort-Object)
+  $said = @($claims.Values | Sort-Object -Unique)
+  $who = if ($own.Count) { $own } elseif ($said.Count -eq 1) { $said } else { @($Senders) }
+  if (@($who).Count -eq 1 -and @($who)[0] -eq $Me) { 'me' } else { Join-Names $who }
+}
+# Where the others' lists of colleagues differ from mine
+function Get-ListGaps($Group, [string]$Me, $Names) {
+  $all = @($Me) + @($Names)
+  foreach ($q in @($Group)) {
+    if (-not $q.Snap.Lists.Count) { continue }      # an older version does not say
+    $missing = @($all | Where-Object { $_ -ne $q.Who -and $q.Snap.Lists -notcontains $_ }); $extra = @($q.Snap.Lists | Where-Object { $all -notcontains $_ })
+    if ($missing.Count -or $extra.Count) { @{ who = $q.Who; missing = $missing; extra = $extra } }
+  }
 }
 # One person's copy of one contact, taken apart for the merge
 function Get-Side([string]$Who, $Snap, [string]$Sid) { $c = $Snap.Contacts[$Sid]; $e = Get-Entries $c; @{ Who = $Who; Contact = $c; E = $e; V = (Expand-Versions $Snap.Versions[$Sid] $e) } }
@@ -502,7 +521,7 @@ function Invoke-PeerSync {
   $dry = -not $liveOk; $summary.Mode = if ($dry) { 'dry-run' } else { 'live' }
   if (-not (& $Store.Lock 'run.lock' 30)) { $summary.Status = 'locked'; return $summary }
   $chg = New-Object System.Collections.ArrayList; $open = @(); $wc = @(); $review = @{}; $group = @(); $people = @(); $complete = $false; $pubCount = 0; $sent = @(); $script:PLogOwn = 0; $finished = $false
-  $attention = @{ conflicts = @(); duplicates = @(); missing = @(); deletes = @() }; $preview = @(); $sentDeletes = @()
+  $attention = @{ conflicts = @(); duplicates = @(); missing = @(); deletes = @() }; $preview = @(); $sentDeletes = @(); $all = @{}      # everything the closing part reads exists from the start: a run cut off early must still give the lock back
   $ownSnap = $null; $onShared = $null      # what of mine is in the shared place
   $notDone = @{}      # planned, but not carried out in this run: must not be reported as done
   try {
@@ -541,6 +560,7 @@ function Invoke-PeerSync {
       if ($info.state -ne 'ok') { $complete = $false; $summary.Bad += $who; if ($summary.Status -eq 'ok') { $summary.Status = $info.state } }
       if ($info.last -and (-not $summary.PeerLast -or [datetime]$info.last -lt [datetime]$summary.PeerLast)) { $summary.PeerLast = $info.last; $summary.PeerLastWho = $who }      # the one who has been silent the longest
     }
+    try { Set-StoreJson $Store 'lists.json' @{ gaps = @(Get-ListGaps $group $Me $names) } } catch {}      # only for the warning: never a reason to stop
     $summary.PeerGeneration = if ($many) { $g = @{}; foreach ($q in $people) { $g[$q.who] = $q.generation }; $g } elseif ($people[0].generation) { $people[0].generation } else { $null }
     $healthy = $summary.Status; $summary.Partial = $healthy -ne 'ok' -and $group.Count -gt 0
     $sides = @{}; foreach ($q in $group) { foreach ($k in $q.Snap.Contacts.Keys) { if (-not $sides.ContainsKey($k)) { $sides[$k] = @() }; $sides[$k] += , (Get-Side $q.Who $q.Snap $k) } }
@@ -711,7 +731,7 @@ function Invoke-PeerSync {
           try {
             foreach ($op in $plan.Ops) {
               # Who it came from goes on the contact itself, so that it survives a new PC: the others' names for one I receive, 'me' for one of mine that gets shared.
-              if ($op.Kind -eq 'create') { $from = Join-Names @(@($plan['List']) | Where-Object { $_ } | ForEach-Object { $_.Who }); $op.Contact['_from'] = $(if ($from) { $from } else { $Peer }) }
+              if ($op.Kind -eq 'create') { $from = Get-Origin $group $sid $Me @(@($plan['List']) | Where-Object { $_ } | ForEach-Object { $_.Who }); $op.Contact['_from'] = $(if ($from) { $from } else { $Peer }) }
               elseif ($op.Kind -eq 'patch' -and $op.Desired -and -not $op.Linked -and $plan.Cur['A'] -and -not $plan.Cur['A']['_from'] -and -not $plan.Cur['A']['_wasLinked'] -and -not $plan.Cur['A']['_recovered']) { $op.Contact['_from'] = 'me' }      # one that was shared before could have been received
               # Taking the link off: say on the contact that its origin is unknown, in case Outlook drops an emptied link altogether.
               if ($op.Kind -eq 'patch' -and $null -ne $op.Desired -and -not $op.Desired -and $plan.Cur['A'] -and -not $plan.Cur['A']['_from']) { $op.Contact['_from'] = 'unknown' }
@@ -802,10 +822,12 @@ function Invoke-PeerSync {
       $sent = @(@($X.Extra) + @(Get-SentLines $oldPub $contacts @($pub.unshared.Keys) $delNow $Label $false $peerC))
       $h = Get-SnapshotDigest $contacts @($pub.unshared.Keys) $delMap $packed
       $stale = -not $pub.ContainsKey('at') -or -not $pub['at'] -or ((Get-Date).ToUniversalTime() - [datetime]::Parse($pub['at']).ToUniversalTime()).TotalHours -gt 20    # refresh now and then, so the colleague can see I am still syncing
-      if ($h -ne $pub['hash'] -or $stale) {
+      $origins = @{}; foreach ($k in $contacts.Keys) { $f = [string]$fsel.Mine[$k]['_from']; if ($f -eq 'me') { $origins[$k] = $Me } elseif ($f -match $script:Address) { $origins[$k] = $f } }
+      $extras = (Get-MapText $origins) + '|' + ($names -join ',')
+      if ($h -ne $pub['hash'] -or $stale -or $extras -ne $pub['extras']) {
         $newGen = [int]$pub['generation'] + $(if ($h -ne $pub['hash']) { 1 } else { 0 })
-        & $Exchange.PutText "snapshot-$Me.json" (New-SnapshotText $Me $newGen $contacts @($pub.unshared.Keys | Sort-Object) $delMap $packed $state['pc'])
-        $summary.Published = ($h -ne $pub['hash']); $pub['generation'] = $newGen; $pub['hash'] = $h; $pub['at'] = $nowIso; $pubCount = @($contacts.Keys).Count; Add-PAudit @{ action = 'published-snapshot'; generation = $newGen; count = $pubCount }
+        & $Exchange.PutText "snapshot-$Me.json" (New-SnapshotText $Me $newGen $contacts @($pub.unshared.Keys | Sort-Object) $delMap $packed $state['pc'] $origins $names)
+        $summary.Published = ($h -ne $pub['hash']); $pub['generation'] = $newGen; $pub['hash'] = $h; $pub['extras'] = $extras; $pub['at'] = $nowIso; $pubCount = @($contacts.Keys).Count; Add-PAudit @{ action = 'published-snapshot'; generation = $newGen; count = $pubCount }
       }
       $summary.Uploaded = $true      # the shared place has what I share now: the write above was accepted, or nothing was different
       $onShared = @{ Contacts = $contacts; Versions = $packed; Unshared = @($pub.unshared.Keys); Deleted = $delMap }
