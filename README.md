@@ -52,6 +52,14 @@ Each person runs the app for their own mailbox. A sync publishes your shared con
 
 The [setup guide](app/docs/GETTING-STARTED.md) has every step in detail, including a recommended trial period before going live.
 
+### Updating
+
+The version is shown at the bottom left of the window. When the app starts, and once a day while it is open, it asks GitHub for the latest release and says so there if a newer one exists. Nothing about you or your contacts is sent.
+
+To update a PC: close the window, click the version line, download **Source code (zip)**, unpack it and copy its contents over your Contact Sync folder. Your settings stay.
+
+To publish a new version: change `app/version.txt`, merge, and create a release with the matching tag (`v1.1.0` for `1.1.0`).
+
 > [!IMPORTANT]
 > Update every PC at the same time. Versions with and without group support do not read each other's files: they import nothing from each other until both are updated. Nothing is lost in the meantime.
 

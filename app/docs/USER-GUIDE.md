@@ -140,3 +140,7 @@ Create a test contact `ZZ-Test Checklist` (tag it Shared) and tick each line on 
 | Delete the test contacts afterwards | ☐ | ☐ |
 
 Phone note: Outlook mobile syncs to the phone's contacts only if contact sync is switched on for the account (Outlook mobile, Settings, your account, **Sync contacts**). Check it on both phones.
+
+## Updates
+
+The version is at the bottom left of the window. When a newer one exists it says **Update available**: click it to open the download page, and ask everybody to update at the same time.

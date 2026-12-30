@@ -19,7 +19,7 @@ $S = @{ Peers = @(); Group = @(); Bad = @(); PeerLastWho = ''; Fresh = $null; Fr
   Watch = $null; Seen = $null; Want = $false; Send = $false; Look = $false; Auto = $false; New = $false; Quiet = $null; QuietMode = ''; QuietAt = $null; Queue = $null; NotBefore = [datetime]::MinValue; Fails = 0; FailedAt = [datetime]::MaxValue; LookKey = ''; HeldKey = ''; Stale = $false; PeopleOld = $false; Shared = $false
   Checking = $false; GoneId = ''; FailKey = ''; AutoKnown = $false; Peek = $null; PeekOut = ''; PeekName = ''; Gone = ''
   Pending = @{ deletes = @(); missing = @(); sent = @() }; DelChoices = [ordered]@{}; KnownDeletes = $null; Health = $null; Issues = @(); Task = $null; TaskAt = [datetime]::MinValue; ToldIssue = ''; WatchAt = [datetime]::MinValue; WatchNext = [datetime]::MinValue; WatchTries = 0; Beat = $null; ErrTries = 0; HealthAt = [datetime]::MinValue; PeerLast = ''; Icon = $null
-  SentAt = [datetime]::MinValue; SendFirst = $false; Left = 0; LastClick = ''; RestoreLeft = @(); RestoreKinds = @{} }
+  SentAt = [datetime]::MinValue; SendFirst = $false; Left = 0; LastClick = ''; RestoreLeft = @(); RestoreKinds = @{}; Asked = $null }
 
 # ---------------------------------------------------------------- settings
 function Find-Config { $p = Join-Path $AppDir 'config.json'; $o = Join-Path $AppDir '..\config.json'; if (-not (Test-Path $p) -and (Test-Path $o)) { $o } else { $p } }
@@ -70,6 +70,31 @@ function Set-SendState {
   elseif (((Get-Date) - $S.SentAt).TotalSeconds -lt 60) { Set-SendBar "Your changes are on $place" "Uploaded at $($S.SentAt.ToString('HH:mm')). $they them at the next sync on $(if (Test-Group) { 'their PCs' } else { 'their PC' }), not instantly." 100 '#1B7F4B' '#EAF6EF' }
   else { $ui.SendBar.Visibility = 'Collapsed' }
 }
+# ---------------------------------------------------------------- version: shown at the bottom, compared with the newest release on GitHub
+$Releases = 'ExuApplePie/M365-Contact-Sync'
+$Version = try { [IO.File]::ReadAllText((Join-Path $CodeDir 'version.txt')).Trim() } catch { '' }
+function Show-Version([string]$Newest) {      # $Newest = the tag of the latest release, '' when it could not be asked
+  $new = $null; $now = $null; $later = [version]::TryParse(($Newest -replace '^v', ''), [ref]$new) -and [version]::TryParse($Version, [ref]$now) -and $new -gt $now
+  $ui.VersionText.Text = $(if ($later) { "Version $Version. Update available: $($new). Click to download." } else { "Version $Version$(if ($new -and $now) { ', up to date' })" })
+  $ui.VersionText.Foreground = $(if ($later) { '#7A4F00' } else { '#556170' }); $ui.VersionText.FontWeight = $(if ($later) { 'SemiBold' } else { 'Normal' }); $ui.VersionBtn.Background = $(if ($later) { '#FFF1CC' } else { 'Transparent' })
+}
+# Asked in the background: the window never waits for GitHub, and without an answer only the version is shown. Nothing about the person or their contacts is sent.
+function Start-VersionCheck {
+  if ($S.Asked) { return }
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $w = New-Object Net.WebClient; $w.Headers['User-Agent'] = 'ContactSync'
+    $S.Asked = $w.DownloadStringTaskAsync("https://api.github.com/repos/$Releases/releases/latest"); $askTimer.Start()
+  } catch {}
+}
+$askTimer = New-Object Windows.Threading.DispatcherTimer; $askTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+$askTimer.add_Tick({
+  if (-not $S.Asked.IsCompleted) { return }
+  $askTimer.Stop(); $tag = ''; if ($S.Asked.Status -eq 'RanToCompletion') { try { $tag = [string]($S.Asked.Result | ConvertFrom-Json).tag_name } catch {} }; $S.Asked = $null
+  if ($tag) { Show-Version $tag }      # a failed look leaves what was found before
+})
+$daily = New-Object Windows.Threading.DispatcherTimer; $daily.Interval = [TimeSpan]::FromHours(24); $daily.add_Tick({ Start-VersionCheck })      # the window can stay open for days
+
 function Show-Page([string]$Name) {
   foreach ($p in 'MainPage', 'BusyPage', 'SignInPage', 'SetupPage', 'RestorePage', 'PeoplePage', 'EditPage', 'DeletesPage', 'ActivityPage') { $ui[$p].Visibility = $(if ($p -eq $Name) { 'Visible' } else { 'Collapsed' }) }
   $S.Page = $Name; Update-SendBar; $ui.PrimaryBtn.Visibility = 'Visible'; $ui.PrimaryBtn.IsDefault = ($Name -notin 'PeoplePage', 'DeletesPage'); $ui.Footer.Visibility = $(if ($Name -in 'MainPage', 'RestorePage', 'PeoplePage', 'EditPage', 'DeletesPage', 'ActivityPage') { 'Visible' } else { 'Collapsed' })
@@ -782,6 +807,7 @@ $ui.BackupList.add_SelectionChanged({ if (-not $S.Loading -and $ui.BackupList.Se
 $ui.SettingsBtn.add_Click({ if (Test-Leave) { Show-Setup } }); $ui.CancelSetupBtn.add_Click({ Show-Home }); $ui.SaveBtn.add_Click({ Save-Setup })
 $ui.LoadBtn.add_Click({ $d = New-Object Microsoft.Win32.OpenFileDialog; $d.Filter = 'Settings (config.json)|*.json'; if ($d.ShowDialog($win)) { try { $c = ConvertTo-Hashtable ([IO.File]::ReadAllText($d.FileName) | ConvertFrom-Json); $them = @(Split-Addresses (@($c['peers']) + @($c['peer']))); if ($them.Count -eq 1) { $ui.SMe.Text = $them[0]; $them = @() } elseif ($them -notcontains $ui.SMe.Text.Trim()) { $ui.SMe.Text = '' }
     $ui.SPeer.Text = @(@([string]$c['me']) + $them | Where-Object { $_ -and $_ -ne $ui.SMe.Text.Trim() }) -join "`r`n"; $ui.SSite.Text = [string]$c['sharePointSite']; $ui.SClient.Text = [string]$c['clientId']; $ui.STenant.Text = [string]$c['tenant']; $ui.SetupError.Text = ''; Show-Toast 'good' $(if ($ui.SMe.Text) { 'Filled in. Check it, then press Save.' } else { 'Filled in. Now type your own address at the top, then press Save.' }) } catch { $ui.SetupError.Text = 'That file could not be read.' } } })
+$ui.VersionBtn.add_Click({ try { Start-Process "https://github.com/$Releases/releases/latest" } catch {} })
 $ui.SignOutBtn.add_Click({ if (Confirm-Box 'The saved sign-in on this PC is removed. You sign in again at the next check.' 'Sign out?' 'Sign out') { Stop-Watcher; Stop-Fresh; [IO.File]::Delete((Join-Path $S.Store.Root 'auth.cache')); Clear-ContactCache $S.Store.Root; $S.View = $null; $S.People = $null; $S.Shares.Clear(); Show-View; Show-Toast 'good' 'You are signed out' } })
 $ScriptPath = $PSCommandPath
 function Get-Shortcut { (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Contact Sync.lnk')) }
@@ -825,6 +851,7 @@ if (Read-Config) { try { $v0 = Get-StoreJson $S.Store 'reports/preview.json'; if
 $win.add_ContentRendered({ [void]$win.Dispatcher.BeginInvoke([Action]{ if ($S.Cfg -and -not $S.AutoKnown) { Update-Header }; if ($S.Store -and $S.Cfg -and -not $S.People) { try { [void](Read-People) } catch {} } }, [Windows.Threading.DispatcherPriority]::ApplicationIdle) })      # the saved list is ready before anyone asks for it
 function Show-Existing { if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }; $win.Topmost = $true; $win.Topmost = $false; [void]$win.Activate() }
 $raise = New-Object Windows.Threading.DispatcherTimer; $raise.Interval = [TimeSpan]::FromMilliseconds(500); $raise.add_Tick({ if ($open.WaitOne(0)) { Show-Existing } }); $raise.Start()
+Show-Version ''; if (-not $TestHook) { Start-VersionCheck; $daily.Start() }
 $live.Start(); if ($TestHook) { . $TestHook }
 [void]$win.ShowDialog()
 $raise.Stop(); $open.Dispose()
