@@ -52,8 +52,9 @@ function Invoke-ContactChange($Client, $Store, $Change) {
       $out.rows += , (ConvertTo-PersonRow $c)
     }
     'share' {
+      $done = 0; $all = @($Change['items']).Count
       foreach ($i in @($Change['items'])) {
-        $nm = [string]$i['name']
+        $nm = [string]$i['name']; if ($all -gt 1) { try { & $Store.PutText 'progress.txt' "0 $done $all" } catch {} }; $done++      # the window shows how far it is
         try { $c = Copy-Contact (Get-Now $Client ([string]$i['id'])); if ($c['_private'] -and $i['on']) { throw 'It is marked Private in Outlook.' }
               if ((Test-Tag $c 'Shared') -ne [bool]$i['on']) { Set-Tag $c 'Shared' ([bool]$i['on']); $c = Save-Now $Client $c @('categories') }; $out.rows += , (ConvertTo-PersonRow $c) }
         catch { $out.failed += "${nm}: $($_.Exception.Message)" }
