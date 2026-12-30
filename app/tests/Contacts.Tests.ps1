@@ -43,4 +43,23 @@ $r = Do-It @{ op = 'create'; share = $true; fields = @{ displayName = 'Cy Fox'; 
 $cf = @(Get-ChildItem (Join-Path $w.sA.Root 'backups') -Filter '*-deleted.json' | Sort-Object Name)[-1]; [IO.File]::WriteAllText($k, $cy); Invoke-RestoreRun -Client $w.cA -Store $w.sA -File $cf -Files @($cf) -ApplyFile $k *> $null; Round $w *> $null
 Check ((Test-Shared (Find-By 'a' 'Cy Fox')) -and (Test-Shared (Find-By 'b' 'Cy Fox')) -and -not (& $w.sA.GetText 'decisions.json' | Select-String 'missing:')) 'deleted and restored before the sync: still shared'
 [void](& $w.sA.Lock 'run.lock' 30); $r = Do-It @{ op = 'keep'; id = $cy }; Check ($r.error -match 'sync is running') 'no changes while a sync runs'; & $w.sA.Unlock 'run.lock'
+$dr = ConvertTo-PersonRow @{ _id = '1'; displayName = 'D'; _created = '2024-03-03T12:00:00Z'; _modified = '2025-12-12T12:00:00Z' }
+Check ($dr.dates -eq 'Added by you 3 Mar 2024  |  changed 12 Dec 2025') 'a row says when the contact was added and changed' $dr.dates
+Check ((ConvertTo-PersonRow @{ _id = '2'; displayName = 'E'; _created = '2024-03-03T12:00:00Z'; _modified = '2024-03-03T12:00:05Z' }).dates -eq 'Added by you 3 Mar 2024' -and (ConvertTo-PersonRow @{ _id = '3'; displayName = 'F' }).dates -eq '') 'an unchanged or undated contact does not say more than it knows'
+$rx = { param($from, $sid) (ConvertTo-PersonRow @{ _id = '4'; displayName = 'G'; _created = '2024-03-03T12:00:00Z'; _from = $from; _syncId = $sid }).dates }
+Check ((& $rx 'pat@f.com' 's') -eq 'From pat@f.com, arrived 3 Mar 2024' -and (& $rx 'me' 's') -eq 'Added by you 3 Mar 2024' -and (& $rx '' 's') -eq 'Added 3 Mar 2024') 'a row says who it came from only when that is known'
+# a long batch: what is owed is noted while it runs, and a dead connection ends it
+$u = Join-Path $w.sA.Root 'unsent.txt'; if (Test-Path $u) { Remove-Item $u }
+$many = @(1..8 | ForEach-Object { H-Add 'a' (Ann @{ displayName = "Bulk $_"; emailAddresses = @("bulk$_@x.com"); mobilePhone = ''; categories = @() }) }); $items = @($many | ForEach-Object { @{ id = $_; name = "n$_"; on = $true } })
+$works = $w.cA.Patch; $w.cA.Patch = { throw 'No connection to Microsoft 365.' }
+$r = Do-It @{ op = 'share'; items = $items }
+Check (@($r.failed).Count -eq 8 -and @($r.failed | Where-Object { $_ -match 'not tried' }).Count -eq 3) 'saving stops after five failures in a row' "$(@($r.failed) -join '; ')"
+Check (-not (Test-Path $u)) 'nothing was changed, so nothing is owed'
+$w.cA.Patch = $works; $r = Do-It @{ op = 'share'; items = $items }
+Check (@($r.rows).Count -eq 8 -and (Test-Path $u)) 'once something is saved, sending it is noted as owed'
+# the way Graph hands a contact over: an emptied link, and the notes the app keeps
+$g = { param($ext) (ConvertTo-PersonRow (ConvertFrom-GraphContact ([pscustomobject]@{ id = '9'; displayName = 'H'; createdDateTime = '2024-03-03T12:00:00Z'; singleValueExtendedProperties = $ext }))).dates }
+$sidProp = 'String {b6c1f1a2-7d34-4a58-9e0f-3c2d8a5e1f90} Name ContactSyncId'; $fromProp = 'String {b6c1f1a2-7d34-4a58-9e0f-3c2d8a5e1f90} Name ContactSyncFrom'
+Check ((& $g @()) -eq 'Added by you 3 Mar 2024' -and (& $g @([pscustomobject]@{ id = $sidProp; value = '' })) -eq 'Added 3 Mar 2024') 'a contact that was linked once is not claimed as mine'
+Check ((& $g @([pscustomobject]@{ id = $fromProp; value = 'unknown' })) -eq 'Added 3 Mar 2024' -and (& $g @([pscustomobject]@{ id = $fromProp; value = 'pat@f.com' })) -eq 'From pat@f.com, arrived 3 Mar 2024') 'the note about who it came from is read'
 "$pass passed, $fail failed"; if ($fail) { exit 1 }

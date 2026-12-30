@@ -9,13 +9,14 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::S
 $script:Graph       = 'https://graph.microsoft.com/v1.0'
 $script:Junk        = 'System.Collections.Hashtable'      # what an earlier version could write into Outlook for an empty field
 $script:SyncIdProp  = 'String {b6c1f1a2-7d34-4a58-9e0f-3c2d8a5e1f90} Name ContactSyncId'
+$script:FromProp    = 'String {b6c1f1a2-7d34-4a58-9e0f-3c2d8a5e1f90} Name ContactSyncFrom'      # who a contact came from; 'me' = the mailbox's owner made it
 $script:PrivateProp = 'Boolean {00062008-0000-0000-C000-000000000046} Id 0x8506'
 $script:Scalars = @('displayName','givenName','middleName','surname','nickName','title','generation','fileAs','companyName','jobTitle',
   'department','officeLocation','profession','manager','assistantName','spouseName','mobilePhone','businessHomePage','personalNotes')
 $script:Sets      = @('emailAddresses','imAddresses','businessPhones','homePhones','categories')
 $script:Addresses = @('businessAddress','homeAddress','otherAddress')
 $script:Select = (@('id','createdDateTime','lastModifiedDateTime','birthday') + $script:Scalars + $script:Sets + $script:Addresses) -join ','
-$script:ExpandQ = "`$expand=singleValueExtendedProperties(`$filter=id eq '$($script:SyncIdProp)' or id eq '$($script:PrivateProp)')"
+$script:ExpandQ = "`$expand=singleValueExtendedProperties(`$filter=id eq '$($script:SyncIdProp)' or id eq '$($script:PrivateProp)' or id eq '$($script:FromProp)')"
 
 # A connection-level failure (no HTTP answer at all): worth retrying a few times, unlike a real 401/403/404.
 function Test-TransientNetworkError($ErrorRecord) {
@@ -78,7 +79,7 @@ function ConvertFrom-GraphContact($g) {
   }
   foreach ($e in @($p['singleValueExtendedProperties'])) {
     if (-not $e) { continue }
-    if ($e.id -eq $script:SyncIdProp) { $c['_syncId'] = [string]$e.value } elseif ($e.id -eq $script:PrivateProp) { $c['_private'] = ("$($e.value)" -eq 'true') }
+    if ($e.id -eq $script:SyncIdProp) { $c['_syncId'] = [string]$e.value; if (-not $c['_syncId']) { $c['_wasLinked'] = $true } } elseif ($e.id -eq $script:PrivateProp) { $c['_private'] = ("$($e.value)" -eq 'true') } elseif ($e.id -eq $script:FromProp) { $c['_from'] = [string]$e.value }
   }
   $c
 }
@@ -182,13 +183,14 @@ function New-GraphClient {
     Create = { param($side, $contact, $syncId)
       $body = ConvertTo-GraphBody $contact @($contact.Keys | Where-Object { $_ -notlike '_*' -and "$($contact[$_])" -ne '' })
       $ext = @(); if ($syncId) { $ext += @{ id = $script:SyncIdProp; value = $syncId } }
+      if ($contact['_from']) { $ext += @{ id = $script:FromProp; value = [string]$contact['_from'] } }
       if ($contact.ContainsKey('_private') -and $contact['_private']) { $ext += @{ id = $script:PrivateProp; value = 'true' } }   # only used by tests: sync never copies Private contacts
       if ($ext.Count) { $body['singleValueExtendedProperties'] = $ext }
       ConvertFrom-GraphContact (Invoke-GraphRest POST "$script:Graph/users/$($script:Ctx.Upn[$side])/contactFolders/$(Get-DefaultFolderId $side)/contacts" $script:Ctx.Token $body) }
 
     Patch = { param($side, $id, $contact, [string[]]$fields, $etag, $desiredSyncId)
       $body = ConvertTo-GraphBody $contact $fields
-      if ($null -ne $desiredSyncId) { $body['singleValueExtendedProperties'] = @(@{ id = $script:SyncIdProp; value = [string]$desiredSyncId }) }
+      if ($null -ne $desiredSyncId) { $body['singleValueExtendedProperties'] = @(@{ id = $script:SyncIdProp; value = [string]$desiredSyncId }; if ($contact['_from']) { @{ id = $script:FromProp; value = [string]$contact['_from'] } }) }
       $h = @{}; if ($etag) { $h['If-Match'] = $etag }
       ConvertFrom-GraphContact (Invoke-GraphRest PATCH "$script:Graph/users/$($script:Ctx.Upn[$side])/contacts/$id" $script:Ctx.Token $body $h) }
 

@@ -1,5 +1,6 @@
 # Shared test harness: fake single-mailbox Graph clients, a file-based exchange, and helpers. Dot-source after declaring $Seed.
 $ErrorActionPreference = 'Stop'
+$env:CONTACTSYNC_TEST = '1'      # no Windows notifications from anything a test starts
 Import-Module (Join-Path $PSScriptRoot '..\src\ContactMerge.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '..\src\Store.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '..\src\SyncEngine.psm1') -Force
@@ -20,7 +21,7 @@ $Template = @'
               if ($m.beforePatch) { $h = $m.beforePatch; $m.beforePatch = $null; & $h }
               $t = $m.items[$id]; if ($t['_etag'] -ne $etag) { throw 'PRECONDITION: changed' }
               $m.ver++; foreach ($f in $fields) { $t[$f] = if ($c[$f] -is [array]) { @($c[$f]) } else { $c[$f] } }
-              if ($null -ne $desired) { $t['_syncId'] = $desired }; $t['_etag'] = "W/$($m.ver)"; $m.writes++; Copy-Contact $t }
+              if ($null -ne $desired) { if (-not $desired -and $t['_syncId']) { $t['_wasLinked'] = $true }; $t['_syncId'] = $desired; if ($c['_from']) { $t['_from'] = $c['_from'] } }; $t['_etag'] = "W/$($m.ver)"; $m.writes++; Copy-Contact $t }
   Delete  = { param($s, $id) $m = $global:M['@@']; [void]$m.items.Remove($id); $m.writes++ }
 }
 '@

@@ -67,4 +67,14 @@ Check ($threw -and (Find-By 'b' 'Ann Lee') -and $v.applied -and $v.notUploaded -
 $w.ex.PutText = $put; $r = @(RunB $w -Live 6>$null)[-1]
 Check ($r.Uploaded -and (& $w.ex.GetText 'snapshot-b@f.com.json')) 'and the next run sends it'
 
+# who a contact came from stays on it
+$w = New-World; [void](H-Add 'a' (Mk 'Mine Once')); Round $w *> $null
+Check ((Find-By 'b' 'Mine Once')['_from'] -eq 'a@f.com' -and (Find-By 'a' 'Mine Once')['_from'] -eq 'me') 'a received contact says from whom, my own says it is mine' "$((Find-By 'b' 'Mine Once')['_from']) / $((Find-By 'a' 'Mine Once')['_from'])"
+H-Edit 'b' (Find-By 'b' 'Mine Once')['_id'] @{ jobTitle = 'Judge' }; Round $w *> $null
+Check ((Find-By 'b' 'Mine Once')['_from'] -eq 'a@f.com' -and (Find-By 'a' 'Mine Once')['_from'] -eq 'me') 'a later edit does not change who made it'
+# stopping to share must not turn a received contact into one of mine
+H-Edit 'b' (Find-By 'b' 'Mine Once')['_id'] @{ categories = @() }; $x = Find-By 'b' 'Mine Once'; $x.Remove('_from'); Round $w *> $null; $x = Find-By 'b' 'Mine Once'
+Check ($x['_wasLinked'] -and $x['_from'] -eq 'unknown') 'an unshared contact from before is not claimed as mine'
+H-Edit 'b' $x['_id'] @{ categories = @('Shared') }; Round $w *> $null
+Check ((Find-By 'b' 'Mine Once')['_from'] -ne 'me') 'nor when it is shared again'
 "$pass passed, $fail failed"; if ($fail) { exit 1 }

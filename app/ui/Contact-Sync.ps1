@@ -329,7 +329,7 @@ function Read-PeopleNow {
 function Get-ViewStamp { [string](& $S.Store.GetStamp 'contacts-view.cache') }
 function Read-People {
     $stamp = Get-ViewStamp; $l = Read-ContactView $S.Store.Root ([string]$S.Cfg['me']); if ($null -eq $l) { return $false }
-    $S.ViewStamp = $stamp; $S.People = @{}; foreach ($p in $l) { $S.People[$p.id] = $p; if ($S.Shares.Contains($p.id)) { if ($S.Shares[$p.id] -eq $p.shared -or -not $p.canShare) { $S.Shares.Remove($p.id) } else { $p.shared = $S.Shares[$p.id] } } }
+    $S.ViewStamp = $stamp; $S.People = @{}; foreach ($p in $l) { $p.dates = Format-Who $p.dates; $S.People[$p.id] = $p; if ($S.Shares.Contains($p.id)) { if ($S.Shares[$p.id] -eq $p.shared -or -not $p.canShare) { $S.Shares.Remove($p.id) } else { $p.shared = $S.Shares[$p.id] } } }
     foreach ($k in @($S.Shares.Keys)) { if (-not $S.People.ContainsKey($k)) { $S.Shares.Remove($k) } }
     $true
 }
@@ -348,7 +348,7 @@ $freshTimer.add_Tick({
 })
 function Find-Scroller($E) { if ($E -is [Windows.Controls.ScrollViewer]) { return $E }; for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($E); $i++) { $r = Find-Scroller ([Windows.Media.VisualTreeHelper]::GetChild($E, $i)); if ($r) { return $r } } }
 function Show-People { $S.LastClick = ''; $peer = Get-Colleague; $ui.PeopleHint.Text = "Everyone in your Outlook contacts. Switch on who you want to share with $peer, or click a name to edit."
-  $S.Loading = $true; if (-not $ui.PeopleFilter.Items.Count) { foreach ($t_ in 'All contacts', 'Shared', 'Not shared') { [void]$ui.PeopleFilter.Items.Add($t_) }; $ui.PeopleFilter.SelectedIndex = 0 }; $S.Loading = $false
+  $S.Loading = $true; if (-not $ui.PeopleFilter.Items.Count) { foreach ($t_ in 'All contacts', 'Shared', 'Not shared') { [void]$ui.PeopleFilter.Items.Add($t_) }; $ui.PeopleFilter.SelectedIndex = 0; foreach ($t_ in 'By name', 'Newest added', 'Recently changed') { [void]$ui.PeopleSort.Items.Add($t_) }; $ui.PeopleSort.SelectedIndex = 0 }; $S.Loading = $false
   Update-PeopleList; Show-Page 'PeoplePage'; Update-PeopleButtons }
 function Update-PeopleList {
   if (-not $S.People) { $ui.PeopleList.ItemsSource = $null; $ui.PeopleEmpty.Text = 'Reading your contacts from Outlook...'; $ui.PeopleCount.Text = ''; return }
@@ -359,7 +359,9 @@ function Update-PeopleList {
     $hit = $true; foreach ($x in $q) { if (-not $p.search.Contains($x)) { $hit = $false; break } }
     if ($hit -or ($dq -and $p.digits.Contains($d))) { $p }
   })
-  $list = New-Object Collections.ArrayList; foreach ($p in @($l | Sort-Object name)) { [void]$list.Add($p) }; $ui.PeopleList.ItemsSource = $list
+  $list = New-Object Collections.ArrayList; $by = @('', 'created', 'modified')[[Math]::Max(0, $ui.PeopleSort.SelectedIndex)]
+  $sorted = if ($by) { $l | Sort-Object @{ Expression = { [string]$_.$by }; Descending = $true }, @{ Expression = { $_.name } } } else { $l | Sort-Object name }
+  foreach ($p in @($sorted)) { [void]$list.Add($p) }; $ui.PeopleList.ItemsSource = $list
   $ui.PeopleEmpty.Text = if ($list.Count) { '' } elseif ($S.People.Count) { 'Nobody found. Try fewer letters, or show all contacts.' } else { 'Your Outlook contacts folder is empty. Press New contact to add someone.' }
   Update-PeopleCount
 }
@@ -391,7 +393,7 @@ function Start-PeopleChange($Change, [string]$Text, [scriptblock]$Done) {
     [IO.File]::Delete((Join-Path $S.Store.Root 'contact-change.json')); $r = Join-Path $S.Store.Root 'reports\contacts-result.json'
     if ($c -ne 0 -or -not (Test-Path -LiteralPath $r)) { $m = Get-RunError $o; if ($S.From -eq 'EditPage') { Show-Page 'EditPage'; Update-EditButtons; Show-EditError $m } else { Show-People; Show-Toast 'bad' $m }; return }
     $j = [IO.File]::ReadAllText($r) | ConvertFrom-Json; [IO.File]::Delete($r)
-    foreach ($p in @($j.rows)) { if ($p) { $S.People[$p.id] = $p; $S.Shares.Remove($p.id) } }; foreach ($k in @($j.removed)) { if ($k) { $S.People.Remove($k); $S.Shares.Remove($k) } }
+    foreach ($p in @($j.rows)) { if ($p) { $p.dates = Format-Who $p.dates; $S.People[$p.id] = $p; $S.Shares.Remove($p.id) } }; foreach ($k in @($j.removed)) { if ($k) { $S.People.Remove($k); $S.Shares.Remove($k) } }
     $S.Edit = $null; if ($S.Shared -and (Test-Armed)) { $S.Send = $true; $S.SentAt = [datetime]::MinValue; Set-Unsent; if ($S.NotBefore -ne [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue; $S.Fails = 0 } }; Show-People; if ($S.PeopleOld) { Start-Fresh }; & $S.PeopleDone $j }
 }
 function Get-SendNote { if ($S.Send) { " Not on $(Get-Place) yet: see the bar below." } else { $(if (Test-Group) { ' The others get it after you and they sync.' } else { " $(Get-Colleague) gets it after you both sync." }) } }
@@ -420,6 +422,7 @@ function Show-Edit($Row) {      # $null = a new contact
   foreach ($k in $Boxes.Keys) { $ui[$Boxes[$k]].Text = $(if ($f) { [string]$f.$k } else { '' }) }; foreach ($k in $ListBoxes.Keys) { $ui[$ListBoxes[$k]].Text = $(if ($f) { @($f.$k) -join "`r`n" } else { '' }) }; foreach ($k in $AddressBoxes.Keys) { $ui[$AddressBoxes[$k]].Text = $(if ($f) { [string]$f.businessAddress.$k } else { '' }) }
   $ui.FShare.IsChecked = [bool]($Row -and $Row.shared); $ui.FShare.IsEnabled = (-not $Row -or $Row.canShare); $ui.FShareText.Text = "Share with $peer"
   $ui.FShareHint.Text = Format-Said $(if ($Row -and $Row.going) { "This contact goes at the next sync, and $peer is asked about their copy." } elseif ($Row -and -not $Row.canShare) { 'It is marked Private in Outlook, so it cannot be shared.' } else { "$peer gets everything on this page, notes included. Switch it off and you $(if (Test-Group) { 'keep a copy of your own' } else { 'each keep your own copy' })." })
+  $ui.EditDates.Text = $(if ($Row) { [string]$Row.dates } else { '' })
   $ui.EditTitle.Text = if ($Row) { $Row.name } else { 'New contact' }; $ui.EditExtra.Visibility = $(if ($Row) { 'Visible' } else { 'Collapsed' }); $ui.DeleteBtn.Content = $(if ($Row -and $Row.going) { 'Keep it after all' } else { 'Delete contact' })
   $S.AutoName = "$($ui.FFirst.Text) $($ui.FLast.Text)".Trim(); $S.Loading = $false; $S.Edit = @{ Row = $Row; Start = (Read-Form); Key = (Get-FormKey) }; $ui.Toasts.Children.Clear(); Show-EditError ''; Show-Page 'EditPage'; Update-EditButtons; $ui.EditPage.ScrollToTop(); [void]$ui.FFirst.Focus()
 }
@@ -493,7 +496,7 @@ function Add-More([int]$Count, [int]$Max) { if ($Count -gt $Max) { [void]$ui.Del
 function Show-Deletes {
   $peer = Get-Colleague; $P_ = $S.Pending; $ui.DeletesBody.Children.Clear(); $ui.DeletesHint.Text = "When $(if (Test-Group) { 'somebody' } else { $peer }) deletes a contact you share, your copy stays until you decide here."; $max = 200
   $ui.DeletesFindRow.Visibility = $(if ((Get-PendingCount) -gt 5 -or $ui.DeletesSearch.Text) { 'Visible' } else { 'Collapsed' })
-  $gone = Select-Found $P_.deletes; $lost = Select-Found $P_.missing
+  $gone = @(Select-Found $P_.deletes); $lost = @(Select-Found $P_.missing)      # one found must count as one, not as its number of fields
   if ($gone.Count) {
     Add-DeleteHeading "Deleted by $peer ($($P_.deletes.Count))" "Delete your copy too, or keep it for yourself. A copy you keep is no longer shared$(if (-not (Test-Group)) { " with $peer" })."
     Add-BulkRow $gone $P_.deletes.Count 'delete' @(@('Choose delete for', 'approve'), @('Choose keep for', 'keep'))
@@ -554,14 +557,14 @@ function Start-Deletes {
 # ---------------------------------------------------------------- activity page: does everything work, what happened, what to send to someone who helps
 function Update-Health([switch]$Task, [switch]$NoTask) {
   $S.HealthAt = Get-Date; $S.Health = Get-Health $S.Store
-  if (-not $NoTask -and ($Task -or ((Get-Date) - $S.TaskAt).TotalMinutes -gt 30)) { $S.TaskAt = Get-Date; $S.Task = Get-AutoSyncInfo; if ($S.Task -and ($S.Task.moved -or $S.Task.old)) { try { Enable-AutoSync $CodeDir; $S.Task = Get-AutoSyncInfo } catch {} } }      # the program was moved to another folder and Windows still started it at the old place, or the task is from an older version
+  if (-not $NoTask -and ($Task -or ((Get-Date) - $S.TaskAt).TotalMinutes -gt 30)) { $S.TaskAt = Get-Date; $S.Task = Get-AutoSyncInfo; if ($S.Task -and ($S.Task.moved -or $S.Task.old) -and -not $TestHook) { try { Enable-AutoSync $CodeDir; $S.Task = Get-AutoSyncInfo } catch {} } }      # the program was moved to another folder and Windows still started it at the old place, or the task is from an older version
   $S.Issues = @(Get-Issues $S.Health (Format-Said (Get-Colleague)) $S.PeerLast $S.Task -Silent $(if ((Test-Group) -and $S.PeerLastWho) { Get-Name $S.PeerLastWho }) -Bad $(if (Test-Group) { Join-Names @($S.Bad | ForEach-Object { Get-Name $_ }) })); Update-Badges
   $i = @($S.Issues | Where-Object { $_.level -eq 'bad' -or $_.id -in 'offline', 'busy' })[0]; $id = if ($i) { $i.id } else { '' }
   if ($id -ne $S.ToldIssue) { $S.ToldIssue = $id; if ($id -and $S.Page -ne 'ActivityPage') { Show-Toast 'warn' "$($i.title). $($i.text)"; Show-Alert $i.title $i.text } }
 }
 # A Windows notification while the window is minimised or behind something else
 function Show-Alert([string]$Title, [string]$Text) {
-  if ($win.IsActive) { return }
+  if ($win.IsActive -or $TestHook) { return }
   try { Add-Type -AssemblyName System.Windows.Forms, System.Drawing; if ($S.Icon) { $S.Icon.Dispose() }; $S.Icon = New-Object Windows.Forms.NotifyIcon; $S.Icon.Icon = [Drawing.SystemIcons]::Information; $S.Icon.Text = 'Contact Sync'; $S.Icon.Visible = $true
     $S.Icon.add_BalloonTipClicked({ if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }; [void]$win.Activate() }); $S.Icon.ShowBalloonTip(10000, $Title, $Text, 'Info')
     $k = New-Object Windows.Threading.DispatcherTimer; $k.Interval = [TimeSpan]::FromSeconds(20); $k.Tag = $S.Icon; $k.add_Tick({ $this.Stop(); $this.Tag.Dispose() }); $k.Start() } catch {}
@@ -602,7 +605,9 @@ function Write-ActivityPage {
     $w = New-Text (Format-When $e['at']) 13 '#556170'; $w.Margin = '16,2,0,0'; [Windows.Controls.DockPanel]::SetDock($w, 'Right'); [void]$d.Children.Add($w); $p = New-Object Windows.Controls.StackPanel; [void]$d.Children.Add($p); [void]$p.Children.Add((New-Text $f.title 15 -Bold)); if ($f.text) { Add-Note $p $f.text }; [void]$c.Child.Children.Add($r) }
   Show-Page 'ActivityPage'; $ui.PrimaryBtn.IsEnabled = $true; $ui.PrimaryBtn.Tag = 'log'; $ui.PrimaryBtn.Content = 'Open the full log'; $ui.SecondaryBtn.Visibility = 'Collapsed'
 }
-function Open-Log { $f = Join-Path $S.Store.Root 'logs\latest.txt'; if (Test-Path -LiteralPath $f) { Start-Process notepad.exe "`"$f`"" } else { Show-Toast '' 'There is no log yet. The first check writes it.' } }
+# Everything that opens something outside the window goes through here. A test run opens nothing on the PC it runs on.
+function Start-Outside([string]$What, [string]$With) { if ($TestHook) { return }; if ($With) { Start-Process $What $With } else { Start-Process $What } }
+function Open-Log { $f = Join-Path $S.Store.Root 'logs\latest.txt'; if (Test-Path -LiteralPath $f) { Start-Outside notepad.exe "`"$f`"" } else { Show-Toast '' 'There is no log yet. The first check writes it.' } }
 
 # ---------------------------------------------------------------- live: send after a save, notice what the colleague sends
 # A small background process (Watch-Changes.ps1) writes watch.json when something changed. Then a "quiet" sync runs without disturbing the person:
@@ -793,7 +798,8 @@ function Save-Setup {
 $ui.PrimaryBtn.add_Click({ switch ($ui.PrimaryBtn.Tag) { 'apply' { Start-Apply } 'restore' { Start-RestoreApply } 'share' { Save-Shares } 'new' { Show-Edit $null } 'person' { Save-Person } 'deletes' { Start-Deletes } 'log' { Open-Log } default { Start-Check } } })
 $ui.SecondaryBtn.add_Click({ if ($S.Page -eq 'RestorePage') { Show-Home } elseif ($S.Page -eq 'DeletesPage') { $S.DelChoices.Clear(); Show-Deletes } elseif ($S.Page -eq 'EditPage') { if (Test-Leave) { Show-People } } elseif ($S.Page -eq 'PeoplePage') { if ($S.Shares.Count) { Undo-Shares } else { Start-People -Refresh } } else { $S.Choices.Clear(); Start-Check } })
 $ui.HomeBtn.add_Click({ if (Test-Leave) { Show-Home } }); $ui.DeletesBtn.add_Click({ if (Test-Leave) { $ui.DeletesSearch.Text = ''; Show-Deletes } }); $ui.ActivityBtn.add_Click({ if (Test-Leave) { Show-Activity } }); $ui.RestoreBtn.add_Click({ if (Test-Leave) { Start-RestoreList '' } }); $ui.PeopleBtn.add_Click({ if (Test-Leave) { Start-People } })
-$ui.PeopleSearch.add_TextChanged({ $S.LastClick = ''; $ui.SearchGhost.Visibility = $(if ($ui.PeopleSearch.Text) { 'Collapsed' } else { 'Visible' }); Update-PeopleList }); $ui.PeopleFilter.add_SelectionChanged({ if (-not $S.Loading) { $S.LastClick = ''; Update-PeopleList } })
+$ui.PeopleSearch.add_TextChanged({ $S.LastClick = ''; $ui.SearchGhost.Visibility = $(if ($ui.PeopleSearch.Text) { 'Collapsed' } else { 'Visible' }); Update-PeopleList }); $ui.PeopleSort.add_SelectionChanged({ if (-not $S.Loading) { $S.LastClick = ''; Update-PeopleList } })
+$ui.PeopleFilter.add_SelectionChanged({ if (-not $S.Loading) { $S.LastClick = ''; Update-PeopleList } })
 $ui.PeopleList.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler]{ param($from, $ev)      # one handler for every row: its switch or its name
   $c = $ev.OriginalSource; $row = $c.DataContext; if (-not $row -or -not $S.People -or -not $S.People.ContainsKey([string]$row.id)) { return }
   if ($c -is [Windows.Controls.CheckBox]) { Set-ShareRange $row ([bool]$c.IsChecked) ([bool]([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Shift)) }
@@ -807,14 +813,14 @@ $ui.BackupList.add_SelectionChanged({ if (-not $S.Loading -and $ui.BackupList.Se
 $ui.SettingsBtn.add_Click({ if (Test-Leave) { Show-Setup } }); $ui.CancelSetupBtn.add_Click({ Show-Home }); $ui.SaveBtn.add_Click({ Save-Setup })
 $ui.LoadBtn.add_Click({ $d = New-Object Microsoft.Win32.OpenFileDialog; $d.Filter = 'Settings (config.json)|*.json'; if ($d.ShowDialog($win)) { try { $c = ConvertTo-Hashtable ([IO.File]::ReadAllText($d.FileName) | ConvertFrom-Json); $them = @(Split-Addresses (@($c['peers']) + @($c['peer']))); if ($them.Count -eq 1) { $ui.SMe.Text = $them[0]; $them = @() } elseif ($them -notcontains $ui.SMe.Text.Trim()) { $ui.SMe.Text = '' }
     $ui.SPeer.Text = @(@([string]$c['me']) + $them | Where-Object { $_ -and $_ -ne $ui.SMe.Text.Trim() }) -join "`r`n"; $ui.SSite.Text = [string]$c['sharePointSite']; $ui.SClient.Text = [string]$c['clientId']; $ui.STenant.Text = [string]$c['tenant']; $ui.SetupError.Text = ''; Show-Toast 'good' $(if ($ui.SMe.Text) { 'Filled in. Check it, then press Save.' } else { 'Filled in. Now type your own address at the top, then press Save.' }) } catch { $ui.SetupError.Text = 'That file could not be read.' } } })
-$ui.VersionBtn.add_Click({ try { Start-Process "https://github.com/$Releases/releases/latest" } catch {} })
+$ui.VersionBtn.add_Click({ try { Start-Outside "https://github.com/$Releases/releases/latest" } catch {} })
 $ui.SignOutBtn.add_Click({ if (Confirm-Box 'The saved sign-in on this PC is removed. You sign in again at the next check.' 'Sign out?' 'Sign out') { Stop-Watcher; Stop-Fresh; [IO.File]::Delete((Join-Path $S.Store.Root 'auth.cache')); Clear-ContactCache $S.Store.Root; $S.View = $null; $S.People = $null; $S.Shares.Clear(); Show-View; Show-Toast 'good' 'You are signed out' } })
 $ScriptPath = $PSCommandPath
 function Get-Shortcut { (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Contact Sync.lnk')) }
 function Set-ShortcutTarget($L) { $L.TargetPath = "$env:SystemRoot\System32\conhost.exe"; $L.Arguments = "--headless powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File `"$ScriptPath`""; $L.IconLocation = "$env:SystemRoot\System32\imageres.dll,124"; $L.WindowStyle = 1 }      # conhost --headless: no console window next to this one
 if (-not $TestHook) { try { $l = Get-Shortcut; if ($l.TargetPath -like '*powershell.exe' -and $l.Arguments -like "*`"$ScriptPath`"*") { Set-ShortcutTarget $l; $l.Save() } } catch {} }      # an icon made by an older version
-$ui.ShortcutBtn.add_Click({ $l = Get-Shortcut; Set-ShortcutTarget $l; $l.Save(); Show-Toast 'good' 'The icon is on your desktop' })
-$ui.CopyCodeBtn.add_Click({ try { [Windows.Clipboard]::SetText($ui.Code.Text); Show-Toast 'good' 'Code copied' } catch { Show-Toast 'warn' 'Copying did not work. Please type the code.' } }); $ui.OpenCodeBtn.add_Click({ Start-Process 'https://microsoft.com/devicelogin' })
+$ui.ShortcutBtn.add_Click({ if ($TestHook) { return }; $l = Get-Shortcut; Set-ShortcutTarget $l; $l.Save(); Show-Toast 'good' 'The icon is on your desktop' })
+$ui.CopyCodeBtn.add_Click({ try { if (-not $TestHook) { [Windows.Clipboard]::SetText($ui.Code.Text) }; Show-Toast 'good' 'Code copied' } catch { Show-Toast 'warn' 'Copying did not work. Please type the code.' } }); $ui.OpenCodeBtn.add_Click({ Start-Outside 'https://microsoft.com/devicelogin' })
 $ui.AutoBox.add_Click({
   if ($S.Loading) { return }
   try {

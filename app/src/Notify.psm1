@@ -11,6 +11,7 @@ function Test-NoticeDue([string]$DataDir, [string]$Key, [int]$Hours = 24) {
 function Clear-SyncNotice([string]$DataDir) { $h = Read-Notified $DataDir; $n = $h.Count; foreach ($k in @($h.Keys)) { if ($k -ne 'peer-silent') { $h.Remove($k) } }; if ($h.Count -ne $n) { Save-Notified $DataDir $h } }
 function Show-SyncNotice([string]$DataDir, [string]$Title, [string]$Text, [string]$Key, [int]$Hours = 24) {
   if (-not (Test-NoticeDue $DataDir $Key $Hours)) { return }
+  if ($env:CONTACTSYNC_TEST) { return }      # a test run puts nothing on the screen of the PC it runs on
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
   $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [Drawing.SystemIcons]::Information; $n.Text = 'Contact Sync'; $n.Visible = $true
   $global:NoticeClicked = $false; $n.add_BalloonTipClicked({ $global:NoticeClicked = $true }); $n.add_Click({ $global:NoticeClicked = $true })
