@@ -1,5 +1,6 @@
 # Shared test harness: fake single-mailbox Graph clients, a file-based exchange, and helpers. Dot-source after declaring $Seed.
 $ErrorActionPreference = 'Stop'
+$global:ErrorActionPreference = 'Stop'      # as on GitHub: the modules then stop at any error, which shows what a run from a script would hide
 $env:CONTACTSYNC_TEST = '1'      # no Windows notifications from anything a test starts
 Import-Module (Join-Path $PSScriptRoot '..\src\ContactMerge.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot '..\src\Store.psm1') -Force
