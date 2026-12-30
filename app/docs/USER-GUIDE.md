@@ -33,6 +33,7 @@ Syncing is not instant. A change travels in two steps: your PC sends it to Share
 The **Contacts** page shows everyone in your main Outlook Contacts folder. You can search by name, company, email address or phone number. The list opens at once from a saved copy; changes made in Outlook appear a few seconds later. The very first time it has to be read from Outlook, which takes longer.
 
 - **Share:** switch on **Shared** next to a name, as many as you like, then press **Save**. This is the same as giving the contact the category `Shared` in Outlook.
+- **Share many at once:** search or filter first if you only want some, then press **Share all ... shown** (or **Stop sharing all ... shown**) and **Save**. Shift+click a switch to set everyone between it and the last one you clicked. From 10 changes on you are asked once before saving. If more than 20 changes are waiting for a colleague, their PC shows them the list to approve first, and nothing else comes in by itself until they have.
 - **Edit or add:** click a name, or press **New contact**. It is saved in your Outlook straight away, and changes to shared contacts are sent at once. Your colleague usually gets them within a few minutes if their app is open with automatic sync on, otherwise at their next sync.
 - **Delete:** open the contact and press **Delete contact**. For a shared contact you choose: **For both of us**, or **For everybody** in a group (it leaves your Outlook at once, and your colleague is asked about their copy) or **Only my copy**.
 
@@ -45,7 +46,7 @@ When your colleague deletes a contact you share, **your copy stays** until you d
 - **Delete my copy too:** it is removed from your Outlook. A backup is made first.
 - **Keep it just for me:** it stays in your Outlook as a private contact. It is no longer shared, and later changes to it stay with you.
 
-Nothing happens until you press the blue button at the bottom, and there is no deadline. If you have changed the contact since you last both had the same version, it is not offered for deletion: your version is kept and shared again.
+With several waiting, one button chooses delete or keep for all of them. With more than five there is also a search box, and the buttons then act on what was found. Nothing happens until you press the blue button at the bottom, and there is no deadline. If you have changed the contact since you last both had the same version, it is not offered for deletion: your version is kept and shared again.
 
 The same page lists contacts that disappeared from your own Outlook. Your colleague is asked about their copies; you can still put yours back, confirm you meant it, or let only your colleague keep it (if more disappear at once than the delete limit, 10 by default, nobody is asked until you say so) and your own deletes that your colleague has not decided about yet.
 
@@ -117,7 +118,7 @@ Conflicts are written to a file on **your own PC**, `data\conflicts\open.md`, ea
 ## If something looks wrong
 
 - A contact is missing on the other side: is it tagged exactly `Shared`, and not marked Private? Has it been published by you, then imported by them (each needs a run)?
-- Something is wrong or gone: press **Restore contacts** in the window, pick a date and switch on what you want back.
+- Something is wrong or gone: press **Restore contacts** in the window, pick a date and switch on what you want back (**Switch on all** takes everything listed).
 - A contact vanished: check Deleted Items in your own mailbox (a delete by your colleague only reaches your mailbox after you approved it), and look at the **Activity** page and the full log.
 - Anything strange: set `"enabled": false` in your `data\control.json`. Your runs then make no changes.
 

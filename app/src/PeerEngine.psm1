@@ -266,6 +266,13 @@ function Set-PeerDecision($Store, [string]$Key, [string]$Value) {
   Set-StoreJson $Store 'decisions.json' $d
 }
 
+# Many answers in one write: one at a time, a thousand of them held the window for seconds
+function Set-PeerDecisions($Store, $Answers) {
+  $d = Get-StoreJson $Store 'decisions.json'; if (-not $d) { $d = @{} }
+  foreach ($k in @($Answers.Keys)) { if ($Answers[$k]) { $d[$k] = $Answers[$k] } else { [void]$d.Remove($k) } }
+  Set-StoreJson $Store 'decisions.json' $d
+}
+
 # Rebuild my memory from the file I last published: used when the data folder was lost, or when I synced from another PC in the meantime.
 function Restore-StateFromSnapshot($State, $Vers, $OwnSnap, $All) {
   $now = (Get-Date).ToUniversalTime().ToString('o'); $old = $State.pairs; $pairs = @{}
@@ -697,6 +704,7 @@ function Invoke-PeerSync {
       if ($state.journal.Count) { Save-Memory $Store $state $vers }
       $pi = 0; $ptotal = $plans.Count
       foreach ($plan in @($plans)) {
+        if ($ptotal -gt 10) { try { & $Store.PutText 'progress.txt' "4 $pi $ptotal" } catch {} }
         $pi++; Write-Progress -Activity 'Updating your contacts' -Status "$pi of $ptotal" -PercentComplete ([int](100 * $pi / $ptotal))
         $sid = $plan.Sid; $w = $null; $failed = $false; $skip = $false
         for ($attempt = 0; $attempt -lt 3; $attempt++) {
@@ -874,4 +882,4 @@ function Get-PeerReconciliation {
   $rep
 }
 
-Export-ModuleMember -Function Invoke-PeerSync, Get-PeerReconciliation, Set-PeerDecision
+Export-ModuleMember -Function Invoke-PeerSync, Get-PeerReconciliation, Set-PeerDecision, Set-PeerDecisions
