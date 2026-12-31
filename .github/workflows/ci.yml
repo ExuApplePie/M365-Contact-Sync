@@ -45,14 +45,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:      # independent random histories in parallel; a failure prints the seed and the exact history
-        suite: [Properties, Regression, Group]
+        suite: [Properties, Regression, Group, Messy]
         seed: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - name: ${{ matrix.suite }} (PowerShell 5.1), seed ${{ matrix.seed }}
         shell: powershell
         run: |
-          $long = @{ Properties = 60; Regression = 25; Group = 25 }; $short = @{ Properties = 10; Regression = 12; Group = 12 }
+          $long = @{ Properties = 60; Regression = 25; Group = 25; Messy = 25 }; $short = @{ Properties = 10; Regression = 12; Group = 12; Messy = 6 }
           $n = if ($env:LONG -eq 'true') { $long['${{ matrix.suite }}'] } else { $short['${{ matrix.suite }}'] }
           .\app\tests\${{ matrix.suite }}.Tests.ps1 -Iterations $n -Seed ${{ matrix.seed }}
           if ($LASTEXITCODE) { exit 1 }

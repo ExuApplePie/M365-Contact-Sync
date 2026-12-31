@@ -67,7 +67,7 @@ The same page lists contacts that disappeared from your own Outlook. Your collea
 Everybody should list all the others. If somebody is missing from a list, their changes still arrive through the others, but later, and everything you share can still reach them. The app warns you (on the **Activity** page) when the lists do not match, once everybody has this version and has synced.
 
 ### When a colleague's copy of someone differs from yours
-If the app asks whether you already have a person and you answer **Same person**, the two are linked. Emails and phone numbers are kept from both unless you choose **Replace mine with theirs**. A contact marked **Private** in Outlook is never shared: answering Same person keeps yours as it is and adds nothing.
+If the app asks whether you already have a person and you answer **Same person**, the two are linked. Emails and phone numbers are kept from both unless you choose **Replace mine with theirs**. Outlook keeps three email addresses per contact: one that does not fit waits, and arrives once you remove one. A contact marked **Private** in Outlook is never shared: answering Same person keeps yours as it is and adds nothing.
 
 ## Is everything working?
 
