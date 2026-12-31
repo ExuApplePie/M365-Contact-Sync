@@ -105,6 +105,13 @@ function Update-ContactView([string]$DataDir, [string]$Me, $Result) {      # aft
   try { Save-ContactView $DataDir $Me (@($old | Where-Object { -not $gone.ContainsKey([string]$_.id) }) + @($Result.rows)) } catch { [IO.File]::Delete((Join-Path $DataDir 'contacts-view.cache')) }
 }
 
+# Save the list for the window from contacts just read. Only what is new or changed is worked out again; nothing is written when all is the same.
+function Update-ContactList([string]$DataDir, [string]$Me, $Contacts) {
+  $old = Read-ContactView $DataDir $Me; $known = @{}; foreach ($r in @($old)) { if ($r -and $r.etag) { $known[[string]$r.id] = $r } }
+  $rows = @(foreach ($c in @($Contacts)) { if (-not $c) { continue }; $r = $known[[string]$c['_id']]; if ($r -and [string]$r.etag -ceq [string]$c['_etag']) { $r } else { ConvertTo-PersonRow $c } })
+  if ($null -eq $old -or -not (Test-SameView $old $rows)) { Save-ContactView $DataDir $Me $rows }
+}
+
 function Test-SameView($A, $B) {
   if (@($A).Count -ne @($B).Count) { return $false }; $tags = @{}; foreach ($x in @($A)) { $tags[[string]$x.id] = [string]$x.etag }
   foreach ($x in @($B)) { if (-not $x.etag -or $tags[[string]$x.id] -cne [string]$x.etag) { return $false } }; $true
@@ -113,11 +120,10 @@ function Test-SameView($A, $B) {
 # -List brings the saved list up to date. A change file is carried out and reports/contacts-result.json tells what became of it; the window deletes both after reading.
 function Invoke-ContactsRun($Client, $Store, [switch]$List, [string]$ChangeFile, [string]$Me) {
   if ($List) {
-    $all = & $Client.ListAll 'A'; $rows = @(@($all) | Where-Object { $_ } | ForEach-Object { ConvertTo-PersonRow $_ }); $old = Read-ContactView $Store.Root $Me
-    if ($null -eq $old -or -not (Test-SameView $old $rows)) { Save-ContactView $Store.Root $Me $rows }; return
+    $all = & $Client.ListAll 'A'; Update-ContactList $Store.Root $Me $all; return
   }
   $text = [IO.File]::ReadAllText($ChangeFile); [IO.File]::Delete($ChangeFile); $change = ConvertTo-Hashtable ($text | ConvertFrom-Json)
   if (-not (& $Store.Lock 'run.lock' 30)) { throw 'A sync is running right now, probably the automatic one. Try again in a minute.' }
   try { $r = Invoke-ContactChange $Client $Store $change; & $Store.PutText 'reports/contacts-result.json' ($r | ConvertTo-Json -Depth 7 -Compress); Update-ContactView $Store.Root $Me $r } finally { & $Store.Unlock 'run.lock' }
 }
-Export-ModuleMember -Function ConvertTo-PersonRow, Invoke-ContactChange, Invoke-ContactsRun, Read-ContactView
+Export-ModuleMember -Function ConvertTo-PersonRow, Invoke-ContactChange, Invoke-ContactsRun, Read-ContactView, Update-ContactList

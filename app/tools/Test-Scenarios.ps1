@@ -148,7 +148,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 $app = Split-Path -Parent $PSScriptRoot
-if (-not $Config) { $Config = Join-Path $app 'config.json'; $old = Join-Path $app '..\config.json'; if (-not (Test-Path $Config) -and (Test-Path $old)) { $Config = $old } }
+Import-Module (Join-Path $app 'src\Paths.psm1') -Force; if (-not $Config) { $Config = Find-Settings $app }
 if (Test-Path -LiteralPath $Config) {
   $cfg = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
   $map = @{ me = 'Me'; sharePointSite = 'SharePointSite'; dataDir = 'DataDir'; tenant = 'Tenant'; clientId = 'ClientId' }
@@ -158,7 +158,7 @@ if (Test-Path -LiteralPath $Config) {
   }
 }
 if (-not $Me) { throw 'Your address is not set. Put "me" in config.json or pass -Me.' }
-if (-not $DataDir) { $DataDir = Join-Path $app 'data'; $oldData = Join-Path $app '..\data'; if (-not (Test-Path $DataDir) -and (Test-Path $oldData)) { $DataDir = $oldData } }; $DataDir = [IO.Path]::GetFullPath($DataDir)
+$DataDir = Find-DataFolder $app $DataDir
 foreach ($m in 'DeviceAuth', 'GraphClient') { Import-Module (Join-Path $app "src\$m.psm1") -Force }
 
 # Same sign-in scope as the sync, so the saved sign-in is reused (no second sign-in).

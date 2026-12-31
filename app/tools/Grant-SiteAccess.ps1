@@ -27,7 +27,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 # Optional config.json (same file Sync-Contacts.ps1 uses): fills anything not given on the command line.
-$cfgPath = Join-Path $PSScriptRoot '..\config.json'
+Import-Module (Join-Path $PSScriptRoot '..\src\Paths.psm1') -Force; $cfgPath = Find-Settings (Split-Path -Parent $PSScriptRoot)
 if (Test-Path -LiteralPath $cfgPath) {
   $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
   foreach ($pair in @(@('sharePointSite','SiteUrl'), @('clientId','AppId'), @('tenant','Tenant'))) {

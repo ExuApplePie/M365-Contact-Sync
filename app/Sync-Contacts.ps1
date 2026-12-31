@@ -31,7 +31,7 @@ param(
   [string]$Library = 'Documents',                #   ...which library on that site
   [string]$Folder = 'ContactSync',               #   ...and which folder in it (created if missing)
   [string]$ExchangeDir,                          # alternative: any folder you both can reach (e.g. a OneDrive-synced library)
-  [string]$DataDir,   # YOUR private state, backups, logs, conflict report (contains contact data)
+  [string]$DataDir,   # default: %LOCALAPPDATA%\ContactSync\data. YOUR private state, backups, logs, conflict report (contains contact data)
   [switch]$SitesSelected,                        # narrow SharePoint access: only the one site an admin granted to YOUR app (needs -ClientId, see docs\LOCAL.md)
   [switch]$Live,
   [switch]$SignOut,                              # forget the saved sign-in on this PC
@@ -78,7 +78,7 @@ trap {
 # Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 # (Defaults are set here, not in param(): on Windows PowerShell 5.1 $PSScriptRoot is empty in param defaults under -File.)
-if (-not $Config) { $Config = Join-Path $PSScriptRoot 'config.json'; $old = Join-Path $PSScriptRoot '..\config.json'; if (-not (Test-Path $Config) -and (Test-Path $old)) { $Config = $old } }   # settings file from before the app\ folder existed
+Import-Module (Join-Path $PSScriptRoot 'src\Paths.psm1') -Force; if (-not $Config) { $Config = Find-Settings $PSScriptRoot }
 # Optional config.json: any setting not given on the command line is read from it. The command line always wins.
 if (Test-Path -LiteralPath $Config) {
   $cfg = Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json
@@ -92,11 +92,11 @@ if (Test-Path -LiteralPath $Config) {
     if ($pn -eq 'SitesSelected') { $SitesSelected = [bool]$prop.Value } elseif ($pn -in 'MaxWrites', 'MaxDeletes', 'RetentionDays') { Set-Variable -Name $pn -Value ([int]$prop.Value) } else { Set-Variable -Name $pn -Value ([string]$prop.Value) }
   }
 }
-if (-not $DataDir) { $DataDir = Join-Path $PSScriptRoot 'data'; $oldData = Join-Path $PSScriptRoot '..\data'; if (-not (Test-Path $DataDir) -and (Test-Path $oldData)) { $DataDir = $oldData } }; $DataDir = [IO.Path]::GetFullPath($DataDir)   # data folder from before the app\ folder existed
+$DataDir = Find-DataFolder $PSScriptRoot $DataDir
 Import-Module (Join-Path $PSScriptRoot 'src\Store.psm1') -Force; $Peer = @(Get-Peers @{ peers = $Peer }); $many = $Peer.Count -gt 1; $Others = if ($many) { 'Your group' } else { 'Your colleague' }
 if ($Me -and $Peer -contains $Me) { throw 'Your address and your colleague''s address are the same. Check config.json.' }
 if (-not $Me -or -not $Peer.Count) { throw 'Say who you are and who your colleague is: -Me and -Peer, or "me" and "peer" ("peers" for several) in config.json.' }
-foreach ($m in 'ContactMerge', 'Store', 'DeviceAuth', 'GraphClient', 'SharePointStore', 'SyncEngine', 'PeerEngine', 'Notify', 'Health') { Import-Module (Join-Path $PSScriptRoot "src\$m.psm1") -Force }
+foreach ($m in 'ContactMerge', 'Store', 'DeviceAuth', 'GraphClient', 'SharePointStore', 'SyncEngine', 'PeerEngine', 'Contacts', 'Notify', 'Health') { Import-Module (Join-Path $PSScriptRoot "src\$m.psm1") -Force }
 
 $store = New-FileStore $DataDir
 if ($SharePointSite -and $ExchangeDir) { throw 'Use either -SharePointSite or -ExchangeDir, not both.' }
@@ -155,7 +155,7 @@ elseif ($Live) {
     if ($p.Deletes) { Write-Host "  $($p.Deletes) of them DELETE a contact." -ForegroundColor Red }
     (Read-Host 'Go ahead? Type Y for yes, anything else for no').Trim() -in 'Y', 'YES' }
 }
-$result = Invoke-PeerSync -Client $client -Store $store -Exchange $exchange -Me $Me -Peer $Peer -Live:$Live -MaxWrites $MaxWrites -MaxDeletes $MaxDeletes -RetentionDays $RetentionDays -StartedBy $(switch ($kind) { 'auto' { 'the automatic sync' } 'live' { 'the open window by itself' } 'send' { 'a save in the window' } 'look' { 'the open window by itself' } 'deletes' { 'your decisions about deletes' } default { 'you' } }) @extra
+$result = Invoke-PeerSync -Client $client -Store $store -Exchange $exchange -Me $Me -Peer $Peer -Live:$Live -MaxWrites $MaxWrites -MaxDeletes $MaxDeletes -RetentionDays $RetentionDays -StartedBy $(switch ($kind) { 'auto' { 'the automatic sync' } 'live' { 'the open window by itself' } 'send' { 'a save in the window' } 'look' { 'the open window by itself' } 'deletes' { 'your decisions about deletes' } default { 'you' } }) -OnList { param($l) Update-ContactList $DataDir $Me $l } @extra
 & $store.PutText 'last-run.json' ($result | ConvertTo-Json -Depth 6)   # technical details, for troubleshooting
 Write-Host ''
 switch ($result.Status) {

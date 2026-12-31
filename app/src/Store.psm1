@@ -13,6 +13,18 @@ function ConvertTo-Hashtable($Object) {
   return $Object
 }
 
+# Swap a file in one step: a crash, or another program reading it at that moment, never meets half a file.
+function Write-FileSafely([string]$Path, [string]$Text) {
+  $tmp = "$Path.$PID.tmp"
+  try {
+    [IO.File]::WriteAllText($tmp, $Text)
+    for ($n = 0; ; $n++) {
+      try { if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) }; return }
+      catch { if ($n -ge 20) { throw }; Start-Sleep -Milliseconds 50 }      # somebody is reading it
+    }
+  } finally { if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch {} } }
+}
+
 # File store. Closure-based so TWO stores can exist at once (a local data folder and the shared exchange folder).
 # The closures use only .NET calls (no module functions): closures cannot see module functions.
 function New-FileStore([Parameter(Mandatory)][string]$Root) {
@@ -57,4 +69,4 @@ function Get-Peers($Cfg) {
   $n
 }
 
-Export-ModuleMember -Function Get-Peers, ConvertTo-Hashtable, New-FileStore, Get-StoreJson, Set-StoreJson
+Export-ModuleMember -Function Write-FileSafely, Get-Peers, ConvertTo-Hashtable, New-FileStore, Get-StoreJson, Set-StoreJson

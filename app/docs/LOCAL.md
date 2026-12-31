@@ -67,7 +67,7 @@ cd path\to\contact-sync
 
 It shows a code and a web address; open it and sign in as **yourself** (it checks). The first time, Microsoft may ask you to approve "Microsoft Graph Command Line Tools"; if your tenant blocks that, an admin approves it once, or register your own app and pass `-ClientId`.
 
-Your private data (state, backups, audit log, conflict report, `control.json`) lives in `.\data` (override with `-DataDir`). It contains contact data: keep it on your PC, not in the shared library.
+Your private data (state, backups, audit log, conflict report, `control.json`) lives in `%LOCALAPPDATA%\ContactSync\data` (override with `-DataDir`). It contains contact data: keep it on your PC, not in the shared library.
 
 ## The safe order
 

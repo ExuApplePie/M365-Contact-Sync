@@ -556,6 +556,7 @@ function Invoke-PeerSync {
     [switch]$DeletesOnly,               # carry out the decisions about deletes and nothing else (apart from sending what I share, as with -SendOnly)
     [string]$StartedBy = '',            # for the log
     [switch]$SendOnly,                  # right after a save in the window: publish my shared contacts, but bring nothing in, delete nothing and carry out no answers. All that waits for a normal sync.
+    [scriptblock]$OnList = $null,       # gets my contacts as they are after the changes (read anyway, to publish them)
     [int]$RetentionDays = 90
   )
   $names = [string[]]@($Peer | Where-Object { $_ -and $_ -ne $Me } | Select-Object -Unique); [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase); if (-not $names.Count) { throw 'No colleague to sync with.' }
@@ -882,7 +883,8 @@ function Invoke-PeerSync {
       Set-Stage $Store 5
       Write-Host '[5/5] Publishing your shared contacts so the others can read them...' -ForegroundColor Cyan
       try {
-      $final = & $Client.ListAll 'A'; $contacts = @{}; $views = @(@($final) | ForEach-Object { ConvertTo-OwnView $_ })
+      $final = & $Client.ListAll 'A'; if ($OnList) { try { & $OnList $final } catch { Write-Warning "The list for the window could not be updated: $($_.Exception.Message)" } }
+      $contacts = @{}; $views = @(@($final) | ForEach-Object { ConvertTo-OwnView $_ })
       $fsel = Select-OwnItems $views $state.pairs
       foreach ($k in $fsel.Mine.Keys) { if ((Test-Shared $fsel.Mine[$k]) -and -not $pub.unshared.ContainsKey($k) -and -not ($SendOnly -and $pub.deleted.ContainsKey($k))) { $contacts[$k] = Remove-Meta $fsel.Mine[$k] } }
       # A marker may only be forgotten when it is old AND everybody has acted on it (nobody lists the contact)

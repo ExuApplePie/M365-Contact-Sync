@@ -7,7 +7,7 @@ Two to five people can share contacts. This guide says "your colleague"; in a gr
 Double-click **Contact-Sync** (Settings has a button that puts an icon on your desktop).
 
 1. It looks for changes and lists them. Nothing has been changed yet.
-2. If there are questions, answer them and press **Continue**. You then see the updated list.
+2. If there are questions, answer them and press **Continue**. You then see the updated list. Your answers change nothing until you also approve that list.
 3. Press the blue button to make the changes. Done.
 
 ### What happens by itself

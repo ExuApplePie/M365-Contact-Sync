@@ -93,7 +93,7 @@ The [user guide](app/docs/USER-GUIDE.md) explains conflicts, duplicates and dele
 
 ## Configuration
 
-The **Settings** page writes `app\config.json`. You can also copy [`config.example.json`](app/config.example.json) and edit it.
+The **Settings** page writes `%LOCALAPPDATA%\ContactSync\config.json` (type `%LOCALAPPDATA%\ContactSync` in the address bar of File Explorer to get there). You can also copy [`config.example.json`](app/config.example.json) there as `config.json` and edit it. A `config.json` in the `app` folder is used first, and the window moves it to the new place if there is none there yet. The last settings that worked are kept in `config.json.last-good`; the window goes back to them if `config.json` is damaged.
 
 | Setting | Description |
 |---|---|
@@ -104,11 +104,11 @@ The **Settings** page writes `app\config.json`. You can also copy [`config.examp
 | `sitesSelected` | `true` limits the app to that one SharePoint site |
 | `library`, `folder` | Where to store the files on the site. Default: `Documents`, `ContactSync` |
 | `exchangeDir` | A shared folder to use instead of SharePoint |
-| `dataDir` | Where to keep local data. Default: `app\data` |
+| `dataDir` | Where to keep local data. Default: `%LOCALAPPDATA%\ContactSync\data` |
 | `maxWrites`, `maxDeletes` | Limits for unattended runs. Default: 50 and 10. Automatic sync never makes more than 20 changes |
 | `retentionDays` | How long to keep backups and logs. Default: 90 |
 
-To pause syncing on a PC, set `"enabled": false` in `app\data\control.json`.
+To pause syncing on a PC, set `"enabled": false` in `%LOCALAPPDATA%\ContactSync\data\control.json`.
 
 ## Safety and privacy
 
@@ -118,7 +118,7 @@ To pause syncing on a PC, set `"enabled": false` in `app\data\control.json`.
 - **Concurrent edits are not overwritten.** Every write checks that the contact has not changed in Outlook in the meantime.
 - **Interrupted syncs recover.** The next sync finishes the work. Damaged or outdated files are rejected.
 
-Local data is stored in `app\data`. The saved sign-in and the contact cache are encrypted for your Windows account. Backups, logs and conflict reports are **not** encrypted and contain contact details, so keep the folder on your PC.
+Local data is stored in `%LOCALAPPDATA%\ContactSync\data`, outside the program folder, so you can replace or move the program without losing anything. Up to version 1.2 it was in `app\data`: the window moves it once, when it starts and no sync is running. If that is not possible, the old folder stays in use and the next start tries again. If both places already hold data, nothing is moved or mixed and the old folder stays in use. Version 1.2 and older do not find the data in the new place. The saved sign-in and the contact cache are encrypted for your Windows account. Backups, logs and conflict reports are **not** encrypted and contain contact details, so keep the folder on your PC. Deleting the program does not delete this data: to remove everything, switch off **Sync automatically**, close the window and delete `%LOCALAPPDATA%\ContactSync` too.
 
 Anyone who can edit the SharePoint folder can change what you receive. Give only the participants access.
 
@@ -168,7 +168,7 @@ It runs on two PCs at once, each with its own mailbox and the sign-in Contact Sy
 
 Start them in either order, within 15 minutes of each other. A full run takes about 45 minutes. The first PC runs the scenarios and shows the results. The other does what it is asked, in its own mailbox.
 
-It tests sharing, merging, conflicts, deletes, disappeared contacts, unsharing and duplicates with contacts named `ZZ-Auto ...`. No other contact is seen or changed. The two PCs talk through the SharePoint folder `ContactSync-LiveTest`, which you can delete afterwards. The test contacts are removed at the end (they stay in Deleted Items). The result is saved in `app\data\livetest`. In a group, the other person is the first colleague in your settings; choose another with `-With name@yourfirm.com` on both PCs.
+It tests sharing, merging, conflicts, deletes, disappeared contacts, unsharing and duplicates with contacts named `ZZ-Auto ...`. No other contact is seen or changed. The two PCs talk through the SharePoint folder `ContactSync-LiveTest`, which you can delete afterwards. The test contacts are removed at the end (they stay in Deleted Items). The result is saved in `%LOCALAPPDATA%\ContactSync\data\livetest`. In a group, the other person is the first colleague in your settings; choose another with `-With name@yourfirm.com` on both PCs.
 
 [What is proven](app/docs/PROOFS.md) describes what the tests do and do not cover.
 
