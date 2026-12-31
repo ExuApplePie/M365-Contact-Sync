@@ -373,16 +373,39 @@ function Get-TidyPhones($Mine, $Sides) {
   $set
 }
 
+# Outlook keeps three email addresses on a contact. One that does not fit waits: it is not taken, and my version of it stays as it was,
+# so that it is never mistaken for one I removed. When there is room again it arrives.
+$script:MaxEmails = 3
+function Limit-Arriving($Merge, $Mine) {
+  $have = @($Mine.E.Keys | Where-Object { $_ -like 'emailAddresses|*' })
+  $gone = @($have | Where-Object { $Merge.Set.ContainsKey($_) -and -not $Merge.Set[$_] }).Count
+  $new = [string[]]@($Merge.Set.Keys | Where-Object { $_ -like 'emailAddresses|*' -and $Merge.Set[$_] -and $have -notcontains $_ }); [Array]::Sort($new, [StringComparer]::Ordinal)
+  $room = [Math]::Max(0, $script:MaxEmails - ($have.Count - $gone)); $waiting = @()
+  for ($i = $room; $i -lt $new.Count; $i++) {
+    $k = $new[$i]; $waiting += [string]$Merge.Set[$k][1]; [void]$Merge.Set.Remove($k)
+    if ([string]$Mine.V[$k]) { $Merge.V[$k] = [string]$Mine.V[$k] } else { [void]$Merge.V.Remove($k) }
+  }
+  $waiting
+}
+
 # Merge what the others have into my copy of a contact. $List = their copies (Get-Side)
 function New-MergePlan($X, [string]$Sid, $Base, $Me, $Other, $List) {
   $side = @{ Who = $X.Me; E = (Get-Entries $Me); V = $X.Vers[$Sid].v }
   $m = Merge-Versions $side $List $X.Pc $(if ($X.Answers.ContainsKey($Sid)) { $X.Answers[$Sid] } else { @{} }) $script:AutoFields $X.Owners
+  $waiting = @(Limit-Arriving $m $side)
   foreach ($f in $m.Used) { [void]$X.Used.Add("conflict:${Sid}:$f") }
   $p = New-OwnPlan $Sid $Me $Me $(if ($m.Set.Count) { Set-Entries $Me $m.Set } else { Copy-Contact $Me })      # my copy is the starting point and only the others' news differs from it
   $p.Cur = @{ A = $Me; B = $Other }; $p.Base = $Base; $p.Result.Conflicts = @($m.Conflicts | ForEach-Object { $_.field })
-  $p['Merge'] = $m; $p['List'] = $List; $p['Who'] = Join-Names $(if ($m.From.Count) { $m.From } else { @($List | ForEach-Object { $_.Who }) }); $p
+  $p['Merge'] = $m; $p['Waiting'] = $waiting; $p['List'] = $List; $p['Who'] = Join-Names $(if ($m.From.Count) { $m.From } else { @($List | ForEach-Object { $_.Who }) }); $p
 }
-function New-ArrivalPlan([string]$Sid, $All, $List) { $p = New-OwnPlan $Sid $null $null $All.Contact; $p['Merge'] = @{ V = $All.V; Conflicts = @() }; $p['List'] = $List; $p['Who'] = Join-Names @($List | ForEach-Object { $_.Who }); $p }
+function New-ArrivalPlan([string]$Sid, $All, $List) {
+  $c = Copy-Contact $All.Contact; $v = @{}; foreach ($k in $All.V.Keys) { $v[$k] = $All.V[$k] }; $waiting = @()
+  $mail = @($c['emailAddresses'] | Where-Object { $_ })
+  if ($mail.Count -gt $script:MaxEmails) {
+    $waiting = @($mail[$script:MaxEmails..($mail.Count - 1)]); $c['emailAddresses'] = @($mail[0..($script:MaxEmails - 1)])
+    foreach ($a_ in $waiting) { foreach ($k in (Get-Entries @{ emailAddresses = @($a_) }).Keys) { [void]$v.Remove($k) } }
+  }
+  $p = New-OwnPlan $Sid $null $null $c; $p['Merge'] = @{ V = $v; Conflicts = @() }; $p['Waiting'] = $waiting; $p['List'] = $List; $p['Who'] = Join-Names @($List | ForEach-Object { $_.Who }); $p }
 # Was this version of the contact known to somebody who deleted it? Then it is an old copy, not an edit made after the delete.
 function Test-Marked($Contact, $V, $Marks) {
   foreach ($m in $Marks) { if (($m['d'] -and (Test-Version $Contact $m['d'])) -or ($m['v'] -and (Test-AllCovered $m['v'] $V $script:AutoFields))) { return $true } }; $false
@@ -548,7 +571,7 @@ function Invoke-PeerSync {
   $dry = -not $liveOk; $summary.Mode = if ($dry) { 'dry-run' } else { 'live' }
   if (-not (& $Store.Lock 'run.lock' 30)) { $summary.Status = 'locked'; return $summary }
   $chg = New-Object System.Collections.ArrayList; $open = @(); $wc = @(); $review = @{}; $group = @(); $people = @(); $complete = $false; $pubCount = 0; $sent = @(); $script:PLogOwn = 0; $finished = $false
-  $attention = @{ conflicts = @(); duplicates = @(); missing = @(); deletes = @() }; $preview = @(); $sentDeletes = @(); $all = @{}; $leftOut = @{}; $rewrite = @{}; $before = @{}      # everything the closing part reads exists from the start: a run cut off early must still give the lock back
+  $attention = @{ conflicts = @(); duplicates = @(); missing = @(); deletes = @(); full = @() }; $preview = @(); $sentDeletes = @(); $all = @{}; $leftOut = @{}; $rewrite = @{}; $before = @{}      # everything the closing part reads exists from the start: a run cut off early must still give the lock back
   $ownSnap = $null; $onShared = $null      # what of mine is in the shared place
   $notDone = @{}      # planned, but not carried out in this run: must not be reported as done
   try {
@@ -640,7 +663,7 @@ function Invoke-PeerSync {
           elseif ($pick) {
             if ($decisions["use:$sid"] -eq 'theirs' -and (Test-ListsDiffer $pick $all[$sid].Contact)) {
               $before[$sid] = $pick; $pick = Copy-Contact $pick
-              $rewrite[$sid] = @(foreach ($f in $script:ReplaceFields) { if (@($all[$sid].Contact[$f] | Where-Object { $_ }).Count) { $pick[$f] = $all[$sid].Contact[$f]; $f } })
+              $rewrite[$sid] = @(foreach ($f in $script:ReplaceFields) { if (@($all[$sid].Contact[$f] | Where-Object { $_ }).Count) { $pick[$f] = @($all[$sid].Contact[$f] | Where-Object { $_ } | Select-Object -First $script:MaxEmails); $f } })
             }
             $taken[$pick['_id']] = $sid; if (-not (Test-Shared $pick)) { $pick['categories'] = @('Shared'); $forceShared[$sid] = $true }; $mine[$sid] = $pick; [void]$cand.Remove($sid) } }
       }
@@ -692,6 +715,7 @@ function Invoke-PeerSync {
         if (-not $pl.MarkDeleted -and -not $pl.Incoming -and -not $pl.Result.Unlinked) { $pl = Set-FieldWrite $pl $mine[$sid] $before[$sid] $rewrite[$sid] }
       }
       if (-not $pl) { continue }
+      if (@($pl['Waiting'] | Where-Object { $_ }).Count) { $attention.full += , @{ sid = $sid; name = (Get-ContactName $(if ($pl.Cur['A']) { $pl.Cur['A'] } else { $pl.Result.A })); emails = @($pl['Waiting']) } }
       if ($pl.Cur['A'] -and $pl.Cur['A'].ContainsKey('_recovered')) { $pl = Set-CategoryWrite $pl $pl.Cur['A'] }
       if ($pl.Incoming -and -not $TakeDeletes -and $decisions["delete:$sid"] -ne 'approve') {      # the colleague deleted it: my copy only goes when I say so
         if (-not $state.held.ContainsKey($sid)) { $state.held[$sid] = $nowIso }; if ($SendOnly) { $summary.Waiting++ }

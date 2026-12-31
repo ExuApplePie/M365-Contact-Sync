@@ -6,7 +6,7 @@
 param([switch]$Long, [string[]]$Only, [int]$Jobs = 4, [string]$Logs = (Join-Path ([IO.Path]::GetTempPath()) 'contact-sync-tests'))
 $ErrorActionPreference = 'Stop'
 [void](New-Item -ItemType Directory -Force $Logs)
-$random = @{ Properties = 10, 60; Regression = 12, 25; Group = 12, 25; Chaos = 8, 40 }      # iterations: pull request, long
+$random = @{ Properties = 10, 60; Regression = 12, 25; Group = 12, 25; Chaos = 8, 40; Messy = 6, 25 }      # iterations: pull request, long
 $names = @('Run-Tests') + @(Get-ChildItem $PSScriptRoot -Filter '*.Tests.ps1' | ForEach-Object { $_.BaseName })
 if ($Only) { $names = @($names | Where-Object { $Only -contains ($_ -replace '\.Tests$', '') }) }
 $todo = New-Object Collections.Queue

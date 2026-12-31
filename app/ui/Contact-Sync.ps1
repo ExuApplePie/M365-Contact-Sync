@@ -264,6 +264,10 @@ function Show-View {
   foreach ($c in @($v.attention.conflicts)) {
     $o = @(, @("Mine: $($c.mine)", 'mine')) + @(if ($group) { foreach ($k in @($c.options)) { , @("$(Format-Who $k.by)'s: $($k.value)", [string]$k.pick) } } else { , @("${peer}'s: $($c.theirs)", 'theirs') })
     Add-Question "$($c.name): $($c.label)" $(if ($group) { 'Not everybody has the same here. Which one is right? One answer is enough: it goes to everybody.' } else { "You and $peer have something different here. Which one is right?" }) "conflict:$($c.sid):$($c.field)" $o }
+  foreach ($d in @($v.attention['full'] | Where-Object { $_ })) {
+    $c = New-Card; [void]$c.Child.Children.Add((New-Text "$($d.name): an email address was not added" 16 -Bold))
+    $x = New-Text "Outlook keeps three email addresses for a contact and this one is full, so $(@($d.emails) -join ' and ') is waiting. Remove an address you no longer need and it is added at the next sync." 14; $x.Margin = '0,8,0,0'; [void]$c.Child.Children.Add($x); [void]$ui.Body.Children.Add($c)
+  }
   foreach ($d in @($v.attention.duplicates)) {
     $by = if ($group -and $d['by']) { Format-Who $d.by } else { $peer }
     $o = @(foreach ($k in @($d.candidates)) { , @($(if ($k.private) { "Same person, keep my `"$($k.name)`" private" } else { "Same person as my `"$($k.name)`"" }), "same:$($k.id)") }) + , @('Different people', 'different')
@@ -651,7 +655,7 @@ function Test-Watcher {
 $WatchWait = 5
 function Set-Unsent { try { [IO.File]::WriteAllText((Join-Path $S.Store.Root 'unsent.txt'), 'A save still has to be sent to the colleague.') } catch {} }      # removed by the sync that sends it; still there at the next start = send it then
 function Set-New([bool]$On) { $S.New = $On; $ui.HomeBtn.Content = $(if ($On) { "Sync  $([char]0x2022)  new" } else { 'Sync' }) }
-function Get-ViewKey($V) { if (-not $V) { return '' }; $a = $V.attention; "$($V.hash)|" + ((@(@($a.conflicts) | ForEach-Object { "$($_.sid)$($_.field)$($_.mine)$($_.theirs)" }) + @(@($a.duplicates) + @($a.missing) + @($a.deletes) | ForEach-Object { $_.sid }) | Sort-Object) -join ',') }
+function Get-ViewKey($V) { if (-not $V) { return '' }; $a = $V.attention; "$($V.hash)|" + ((@(@($a.conflicts) | ForEach-Object { "$($_.sid)$($_.field)$($_.mine)$($_.theirs)" }) + @(@($a.duplicates) + @($a.missing) + @($a.deletes) | ForEach-Object { $_.sid }) + @($a['full'] | Where-Object { $_ } | ForEach-Object { "$($_.sid)$(@($_.emails) -join ' ')" }) | Sort-Object) -join ',') }
 function Read-Signal {
   $f = Join-Path $S.Store.Root 'watch.json'; if (-not [IO.File]::Exists($f)) { return }
   try { $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { return }; $k = "$($j.peer)|$($j.mine)"
@@ -715,7 +719,7 @@ function Complete-Quiet([int]$Code) {
     $S.FailKey = $why }
   if ($mode -eq 'send') { if ($S.View -and -not $S.View.applied) { $S.View = $null; $S.Stale = $true }; if ([int]$v['waiting'] -or [int]$v['notSent']) { $S.Look = $true } }      # what waits is worth showing
   elseif ($mode -eq 'look') {
-    $a = $v.attention; $some = @($v.changes).Count + @($a.conflicts).Count + @($a.duplicates).Count
+    $a = $v.attention; $some = @($v.changes).Count + @($a.conflicts).Count + @($a.duplicates).Count + @($a['full'] | Where-Object { $_ }).Count
     if ($key -cne $S.LookKey) { $S.LookKey = $key; if ($some) { $S.View = $v; $S.Stale = $true; if (-not $free) { Set-New $true; Show-Toast '' 'There are changes to look at. Press Sync.' } } elseif ($S.View -and -not $S.View.applied) { $S.View = $v; $S.Stale = $true } }
   } else {
     $in = @($v.changes | Where-Object { $_.dir -eq 'in' -and $_.kind -ne 'kept' }).Count; $held = $v.status -eq 'needs-approval'

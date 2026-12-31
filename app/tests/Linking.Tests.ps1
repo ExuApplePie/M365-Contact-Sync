@@ -68,4 +68,13 @@ Check ((Mine) -eq 'new@x.com' -and (@((Find-By 'b' 'Jo Park')['emailAddresses'])
 $g = Start-With @{ mobilePhone = '07911 123456' } @{ mobilePhone = '+447911123456' }
 GRound $g 3
 Check ((Mine 'mobilePhone') -eq '+447911123456') 'the country code is not lost' (Mine 'mobilePhone')
+# Outlook keeps three addresses: one that does not fit waits, is said so, and is never taken for a removal
+$g = Start-With @{ emailAddresses = @('n1@x.com', 'n2@x.com', 'n3@x.com') } @{ categories = @(); emailAddresses = @('jo@x.com', 'n1@x.com') }
+[void](Same $g); [void](Sync $g 'a'); GRound $g 3
+$full = @((GView $g 'a').attention.full | Where-Object { $_ })
+Check (@((Find-By 'a' 'Jo Park')['emailAddresses']).Count -eq 3 -and $full.Count -eq 1) 'never more than three, and the one left out is named' (Mine)
+Check (((@((Find-By 'b' 'Jo Park')['emailAddresses']) | Sort-Object) -join ' ') -eq 'n1@x.com n2@x.com n3@x.com') 'the others keep theirs' (@((Find-By 'b' 'Jo Park')['emailAddresses']) -join ' ')
+$waits = @($full[0].emails)[0]
+H-Edit 'a' (Find-By 'a' 'Jo Park')['_id'] @{ emailAddresses = @((Find-By 'a' 'Jo Park')['emailAddresses'] | Where-Object { $_ -ne 'jo@x.com' }) }; GRound $g 3
+Check (@((Find-By 'a' 'Jo Park')['emailAddresses']) -contains $waits -and (Mine) -notmatch 'jo@') 'with room again it arrives' (Mine)
 "$pass passed, $fail failed"; if ($fail) { exit 1 }
