@@ -7,3 +7,4 @@ data/
 *.tmp
 cs-test-*/
 config.json
+config.json.*

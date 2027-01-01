@@ -1,9 +1,9 @@
 # Shared by the tools that work on your own mailbox: find the settings and data folder, then sign in.
 function Open-OwnStore([string]$App, [string]$Config, [string]$DataDir) {
-  if (-not $Config) { $Config = Join-Path $App 'config.json'; $old = Join-Path $App '..\config.json'; if (-not (Test-Path $Config) -and (Test-Path $old)) { $Config = $old } }
+  Import-Module (Join-Path $App 'src\Paths.psm1'); if (-not $Config) { $Config = Find-Settings $App }
   $cfg = ConvertTo-Hashtable (Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json)
-  if (-not $DataDir) { $DataDir = if ($cfg['dataDir']) { $cfg['dataDir'] } else { Join-Path $App 'data' }; $oldData = Join-Path $App '..\data'; if (-not (Test-Path $DataDir) -and (Test-Path $oldData)) { $DataDir = $oldData } }
-  @{ Cfg = $cfg; Store = (New-FileStore ([IO.Path]::GetFullPath($DataDir))) }
+  if (-not $DataDir) { $DataDir = [string]$cfg['dataDir'] }
+  @{ Cfg = $cfg; Store = (New-FileStore (Find-DataFolder $App $DataDir)) }
 }
 function Connect-OwnMailbox($Cfg, $Store, [switch]$NoPrompt) {
   $id = if ($Cfg['clientId']) { $Cfg['clientId'] } else { '14d82eec-204b-4c2f-b7e8-296a70dab67e' }; $ten = if ($Cfg['tenant']) { $Cfg['tenant'] } else { 'organizations' }

@@ -341,7 +341,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 foreach ($mod in 'DeviceAuth', 'GraphClient', 'SharePointStore', 'Schedule') { Import-Module (Join-Path $src "$mod.psm1") -Force }
 $app = Split-Path -Parent $PSScriptRoot
-if (-not $Config) { $Config = Join-Path $app 'config.json'; $old = Join-Path $app '..\config.json'; if (-not (Test-Path $Config) -and (Test-Path $old)) { $Config = $old } }
+Import-Module (Join-Path $app 'src\Paths.psm1') -Force; if (-not $Config) { $Config = Find-Settings $app }
 $Me = ''
 if (Test-Path -LiteralPath $Config) {
   $cfg = ConvertTo-Hashtable (Get-Content -LiteralPath $Config -Raw | ConvertFrom-Json)
@@ -355,7 +355,7 @@ if (Test-Path -LiteralPath $Config) {
 }
 if (-not $Me -or -not $With -or $Me -eq $With) { throw 'Set "me" and your colleague in config.json (open Contact Sync and fill in Settings).' }
 if (-not $SharePointSite) { throw 'Say which SharePoint site: -SharePointSite, or "sharePointSite" in config.json.' }
-if (-not $DataDir) { $DataDir = Join-Path $app 'data'; $oldData = Join-Path $app '..\data'; if (-not (Test-Path $DataDir) -and (Test-Path $oldData)) { $DataDir = $oldData } }; $DataDir = [IO.Path]::GetFullPath($DataDir)
+$DataDir = Find-DataFolder $app $DataDir
 if (Get-AutoSync) { throw 'Automatic sync is on for this PC. Switch it off in Contact Sync (bottom left), then run this again.' }
 
 Write-Host "=== Live end-to-end test: $Me and $With ($(if ($Helper) { 'helper' } else { 'lead' })) ===" -ForegroundColor White

@@ -3,6 +3,13 @@
    Manage-Contacts.ps1 for the Contacts page). #>
 param([string]$AppDir, [string]$Engine, [string]$RestoreEngine, [string]$PeopleEngine, [string]$WatchEngine, [string]$TestHook)      # the last five are for the tests
 $ErrorActionPreference = 'Stop'
+# The window has no console, so an error that ends it has to be said in a message box: otherwise a double-click just does nothing.
+trap {
+  $m_ = [string]$_.Exception.Message; $log_ = ''
+  try { $d_ = if ($S -and $S.Store) { $S.Store.Root } elseif ($env:CONTACTSYNC_HOME) { $env:CONTACTSYNC_HOME } else { Join-Path $env:LOCALAPPDATA 'ContactSync' }; [void][IO.Directory]::CreateDirectory($d_); $log_ = Join-Path $d_ 'errors.log'; [IO.File]::AppendAllText($log_, "$((Get-Date).ToString('s'))  window stopped  $m_  (line $($_.InvocationInfo.ScriptLineNumber))`r`n") } catch { $log_ = '' }
+  if (-not $TestHook) { try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show("Contact Sync had to stop.`n`n$m_`n`nYour contacts in Outlook are safe. Please open Contact Sync again.$(if ($log_) { "`n`nDetails: $log_" })", 'Contact Sync', 'OK', 'Error') } catch {} }
+  exit 1
+}
 if (-not $AppDir) { $AppDir = Split-Path -Parent $PSScriptRoot }
 $CodeDir = Split-Path -Parent $PSScriptRoot
 if (-not $Engine) { $Engine = Join-Path $CodeDir 'Sync-Contacts.ps1' }; if (-not $RestoreEngine) { $RestoreEngine = Join-Path $CodeDir 'tools\Restore-Contacts.ps1' }; if (-not $PeopleEngine) { $PeopleEngine = Join-Path $CodeDir 'tools\Manage-Contacts.ps1' }; if (-not $WatchEngine) { $WatchEngine = Join-Path $CodeDir 'tools\Watch-Changes.ps1' }
@@ -11,7 +18,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $only = 'Local\ContactSync.Window'; if ($TestHook) { $only += '.' + ($AppDir.ToLowerInvariant() -replace '\W', '_') }
 $first = $false; $open = New-Object Threading.EventWaitHandle $false, 'AutoReset', $only, ([ref]$first)
 if (-not $first) { [void]$open.Set(); return }
-foreach ($n in 'Store', 'PeerEngine', 'Schedule', 'Health', 'Contacts', 'Cache') { Import-Module (Join-Path $CodeDir "src\$n.psm1") -Force }
+foreach ($n in 'Store', 'Paths', 'PeerEngine', 'Schedule', 'Health', 'Contacts', 'Cache') { Import-Module (Join-Path $CodeDir "src\$n.psm1") -Force }
 
 $win = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Window.xaml')))
 $ui = @{}; foreach ($n in [regex]::Matches([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Window.xaml')), 'x:Name="(\w+)"')) { $k = $n.Groups[1].Value; $c = $win.FindName($k); if ($c) { $ui[$k] = $c } }
@@ -19,17 +26,24 @@ $S = @{ Peers = @(); Group = @(); Bad = @(); PeerLastWho = ''; Fresh = $null; Fr
   Watch = $null; Seen = $null; Want = $false; Send = $false; Look = $false; Auto = $false; New = $false; Quiet = $null; QuietMode = ''; QuietAt = $null; Queue = $null; NotBefore = [datetime]::MinValue; Fails = 0; FailedAt = [datetime]::MaxValue; LookKey = ''; HeldKey = ''; Stale = $false; PeopleOld = $false; Shared = $false
   Checking = $false; GoneId = ''; FailKey = ''; AutoKnown = $false; Peek = $null; PeekOut = ''; PeekName = ''; Gone = ''
   Pending = @{ deletes = @(); missing = @(); sent = @() }; DelChoices = [ordered]@{}; KnownDeletes = $null; Health = $null; Issues = @(); Task = $null; TaskAt = [datetime]::MinValue; ToldIssue = ''; WatchAt = [datetime]::MinValue; WatchNext = [datetime]::MinValue; WatchTries = 0; Beat = $null; ErrTries = 0; HealthAt = [datetime]::MinValue; PeerLast = ''; Icon = $null
-  SentAt = [datetime]::MinValue; SendFirst = $false; Left = 0; LastClick = ''; RestoreLeft = @(); RestoreKinds = @{}; Asked = $null }
+  SentAt = [datetime]::MinValue; SendFirst = $false; Left = 0; LastClick = ''; RestoreLeft = @(); RestoreKinds = @{}; Asked = $null
+  SeenMine = $null; InStep = $false; Mark = ''; Answering = $false; AnsweredHash = ''; LeftHash = ''; Repaired = '' }
 
 # ---------------------------------------------------------------- settings
-function Find-Config { $p = Join-Path $AppDir 'config.json'; $o = Join-Path $AppDir '..\config.json'; if (-not (Test-Path $p) -and (Test-Path $o)) { $o } else { $p } }
+function Find-Config { Find-Settings $AppDir }
 function Read-Config {
-  $p = Find-Config; if (-not (Test-Path -LiteralPath $p)) { return $false }
-  $S.Cfg = ConvertTo-Hashtable ([IO.File]::ReadAllText($p) | ConvertFrom-Json)
-  $d = [string]$S.Cfg['dataDir']; if (-not $d) { $d = Join-Path $AppDir 'data'; $o = Join-Path $AppDir '..\data'; if (-not (Test-Path $d) -and (Test-Path $o)) { $d = $o } }
-  $S.Store = New-FileStore ([IO.Path]::GetFullPath($d))
+  $p = Find-Config; $S.Repaired = ''; if (-not (Test-Path -LiteralPath $p)) { return $false }
+  $good = "$p.last-good"
+  if (Repair-JsonFile @{ Root = (Split-Path -Parent $p) } (Split-Path -Leaf $p)) {      # damaged: put aside, and use the last one that worked
+    if (-not [IO.File]::Exists($good)) { $S.Repaired = 'lost'; return $false }
+    [IO.File]::Copy($good, $p); $S.Repaired = 'restored'
+  }
+  $text = [IO.File]::ReadAllText($p); $S.Cfg = ConvertTo-Hashtable ($text | ConvertFrom-Json)
+  $S.Store = New-FileStore (Find-DataFolder $AppDir ([string]$S.Cfg['dataDir']))
   $S.Peers = @(try { Get-Peers $S.Cfg } catch { })      # too many: the Settings page says so
-  [bool]($S.Cfg['me'] -and $S.Peers.Count)
+  $ok = [bool]($S.Cfg['me'] -and $S.Peers.Count)
+  if ($ok) { try { if (-not [IO.File]::Exists($good) -or [IO.File]::ReadAllText($good) -cne $text) { Write-FileSafely $good $text } } catch {} }
+  $ok
 }
 # What to call the others: one colleague by name, several together "your group". Two people with the same first name get their whole name.
 function Get-Name([string]$Address, [switch]$Whole) {
@@ -233,6 +247,15 @@ function Get-Receipt {
   $g = @($S.Group | Where-Object { $_ }); $no = @($g | Where-Object { $_['got'] -eq 'no' } | ForEach-Object { Get-Name $_.who }); $del = @($g | Where-Object { $_['got'] -eq 'delete' } | ForEach-Object { Get-Name $_.who })
   if ($no.Count) { "$(Join-Names $no) $(if ($no.Count -eq 1) { 'does' } else { 'do' }) not have all your latest changes yet." } elseif ($del.Count) { "$(Join-Names $del) $(if ($del.Count -eq 1) { 'has' } else { 'have' }) not acted on your delete yet." } elseif ($S.Peers.Count -and @($g | Where-Object { $_['got'] -eq 'yes' }).Count -eq $S.Peers.Count) { "$(if (Test-Group) { 'Everybody has' } else { "$(Get-Colleague) has" }) what you last sent." } else { '' }
 }
+# My answers were taken in, but the changes they lead to still have to be made
+function Test-AnswerWaits { [bool]($S.AnsweredHash -and $S.View -and -not $S.View.applied -and @($S.View.changes).Count -and [string]$S.View.hash -ceq $S.AnsweredHash) }
+# Going to another page with such changes still to be made: asked once for each list. $false = stay here.
+function Test-LeaveSync {
+  if ($S.Page -ne 'MainPage' -or -not (Test-AnswerWaits) -or $S.LeftHash -ceq $S.AnsweredHash) { return $true }
+  $n = @($S.View.changes).Count; $them = if ($n -eq 1) { 'this change has' } else { "these $n changes have" }
+  if (Confirm-Box "Your answer is saved, but $them not been made yet. Until then your contacts stay as they were." 'Make the changes now?' 'Make the changes' 'Not now') { Start-Apply; return $false }
+  $S.LeftHash = $S.AnsweredHash; $true
+}
 function Get-Questions($V = $S.View) { if (-not $V) { return 0 }; $a = $V.attention; @($a.conflicts).Count + @($a.duplicates).Count }
 function Update-Buttons {
   $n = if ($S.View -and $S.View.mode -eq 'dry-run' -and $S.View.status -in 'ok') { @($S.View.changes).Count } else { 0 }
@@ -253,6 +276,7 @@ function Show-View {
   elseif ($v.status -eq 'peer-snapshot-old') { Show-Message 'warn' "$bad's file is older than the one you had" "Someone may have restored an old version on SharePoint, so it was not used. Ask $bad to sync once; that repairs it.$(if ($v['partial']) { ' Everybody else was looked at as usual.' })" }
   elseif ($v.status -ne 'ok') { Show-Message 'warn' $(if ($v.status -eq 'plan-changed') { 'The list has changed' } else { 'Not everything could be done' }) (Format-Who ([string]$v.message)) }
   elseif ($done) { Show-Message 'good' $(if ($q) { 'Done, with something left for you' } else { "You're all set" }) $(if ($q) { "$q thing$(if ($q -ne 1) { 's' }) below still need your answer." } else { "$peer gets your changes the next time they sync." }) }
+  elseif (Test-AnswerWaits) { Show-Message 'warn' "One more step: $(Get-Plural $ch.Count 'change') to make" "Your answer is saved, but nothing has been changed yet.$(if ($del) { " Careful: $del of them delete$(if ($del -eq 1) { 's' }) a contact." }) Look at the list, then press the blue button." }
   elseif ($ch.Count) { Show-Message '' "$($ch.Count) change$(if ($ch.Count -ne 1) { 's' }) to look at" $(if ($del) { "Nothing has been changed yet. Careful: $del of them delete$(if ($del -eq 1) { 's' }) a contact." } else { 'Nothing has been changed yet. Look at the list, then press the blue button.' }) }
   elseif ($q) { Show-Message 'warn' "$q question$(if ($q -ne 1) { 's' }) for you" 'Everything else is up to date.' }
   elseif (-not $v['peerLastSync']) { Show-Message '' "Waiting for $peer" $(if ($group) { 'Nobody else has synced yet. Your shared contacts are ready for them.' } else { "$peer has not synced yet. Your shared contacts are ready for them." }) }
@@ -296,12 +320,12 @@ function Complete-Run([int]$Code, [string]$Output) {
   $v = Get-StoreJson $S.Store 'reports/preview.json'
   $new = $v -and ([datetime]$v.generated).ToUniversalTime() -ge $S.Started.AddSeconds(-2)
   if ($new -and $v['notUploaded']) { Set-Owed; Set-Pending $v; $S.View = $v; Show-View; Reset-People; return }
-  if ($Code -eq 0 -and $new -and $v.status -ne 'interrupted') { $S.LookKey = Get-ViewKey $v; if ($S.NotBefore -eq [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue }; if ($v.applied) { $S.Send = $false; if (-not (Read-Left) -and @($v.changes | Where-Object { $_.dir -eq 'out' }).Count) { $S.SentAt = Get-Date } }; Start-Watcher; Set-Pending $v; $S.View = $v; Show-View; if ($v.applied) { Reset-People }; if ($v.applied -and $v.status -eq 'ok') { $n = @($v.changes).Count; Show-Toast 'good' $(if ($n) { "$n change$(if ($n -ne 1) { 's' }) made" } else { 'Nothing had to change' }) }; return }
+  if ($Code -eq 0 -and $new -and $v.status -ne 'interrupted') { if ($S.Answering -and -not $v.applied) { $S.AnsweredHash = [string]$v.hash }; $S.Answering = $false; $S.LookKey = Get-ViewKey $v; if ($S.NotBefore -eq [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue }; if ($v.applied) { $S.Send = $false; if (-not (Read-Left) -and @($v.changes | Where-Object { $_.dir -eq 'out' }).Count) { $S.SentAt = Get-Date } }; Start-Watcher; Set-Pending $v; $S.View = $v; Show-View; if ($v.applied) { Reset-People }; if ($v.applied -and $v.status -eq 'ok') { $n = @($v.changes).Count; Show-Toast 'good' $(if ($n) { "$n change$(if ($n -ne 1) { 's' }) made" } else { 'Nothing had to change' }) }; return }
   $S.View = $null; Show-View; $S.HealthAt = [datetime]::MinValue
   $err = if ($Output -match '(?m)^ERROR: (.+?)\s*$') { $Matches[1] } elseif ($Output -match 'switched OFF') { 'Syncing is switched off on this PC ("enabled" is false in data\control.json).' } elseif ($Output -match 'Another run is active') { 'A sync is already running, probably the automatic one. Try again in a minute.' } else { 'It stopped without saying why. Press Activity for details, or try again.' }
   Show-Message 'bad' 'That did not work' "$err`nNothing is lost: the next sync picks up where this one stopped."
 }
-function Start-Check { foreach ($k in @($S.Choices.Keys)) { Set-PeerDecision $S.Store $k $S.Choices[$k] }; Start-Engine $Engine "-Config `"$(Find-Config)`" -DataDir `"$($S.Store.Root)`"" 'Looking for changes...' { param($c, $o) Complete-Run $c $o } }
+function Start-Check { $S.Answering = $S.Choices.Count -gt 0; foreach ($k in @($S.Choices.Keys)) { Set-PeerDecision $S.Store $k $S.Choices[$k] }; Start-Engine $Engine "-Config `"$(Find-Config)`" -DataDir `"$($S.Store.Root)`"" 'Looking for changes...' { param($c, $o) Complete-Run $c $o } }
 function Test-Armed { $c = try { Get-StoreJson $S.Store 'control.json' } catch { $null }; [bool]($c -and $c.ContainsKey('dryRun') -and $c['dryRun'] -eq $false) }
 # A question inside the window. Waits for the answer like a normal message box; Escape, closing the window and the button that has the focus all mean No.
 function Confirm-Box([string]$Text, [string]$Title, [string]$Yes = 'Yes', [string]$No = 'Cancel', [string]$Alt = '') {      # a third button answers 'alt'
@@ -327,7 +351,8 @@ function Get-RunError([string]$O) { if ($O -match '(?m)^ERROR: (.+?)\s*$') { $Ma
 function Get-Plural([int]$N, [string]$Word) { "$N $Word$(if ($N -ne 1) { 's' })" }
 function Start-People([switch]$Refresh) {
   if (-not $S.People) { [void](Read-People) }
-  if ($S.People -and -not ($Refresh -and $S.FreshBad)) { Show-People; if ($Refresh -or $S.PeopleOld -or ((Get-Date) - $S.FreshAt).TotalMinutes -gt 5) { Start-Fresh }; return }      # shown at once, checked behind it
+  if ($S.Page -ne 'PeoplePage') { $S.Mark = '' }; if ($S.People -and -not $S.Fresh -and (Test-ViewNew)) { [void](Read-People) }      # a sync has saved a newer list
+  if ($S.People -and -not ($Refresh -and $S.FreshBad)) { Show-People; if ($Refresh -or $S.PeopleOld -or ((Get-Date) - $S.FreshAt).TotalMinutes -gt 1) { Start-Fresh }; return }      # shown at once, checked behind it
   if (-not $S.People -and (Test-SignedIn)) { Show-People; Start-Fresh; return }      # the page opens at once and fills when Outlook answers
   Read-PeopleNow
 }
@@ -342,6 +367,7 @@ function Read-PeopleNow {
 }
 # The list saved by the last read (Contacts.psm1). $false = there is none.
 function Get-ViewStamp { [string](& $S.Store.GetStamp 'contacts-view.cache') }
+function Test-ViewNew { $n = Get-ViewStamp; [bool]($n -and $n -cne $S.ViewStamp) }
 function Read-People {
     $stamp = Get-ViewStamp; $l = Read-ContactView $S.Store.Root ([string]$S.Cfg['me']); if ($null -eq $l) { return $false }
     $S.ViewStamp = $stamp; $S.People = @{}; foreach ($p in $l) { $p.dates = Format-Who $p.dates; $S.People[$p.id] = $p; if ($S.Shares.Contains($p.id)) { if ($S.Shares[$p.id] -eq $p.shared -or -not $p.canShare) { $S.Shares.Remove($p.id) } else { $p.shared = $S.Shares[$p.id] } } }
@@ -351,7 +377,9 @@ function Read-People {
 # Bring the list up to date in the background. The person can go on working: every change is checked against Outlook itself before it is written.
 function Start-Fresh { if ($S.Fresh) { return }; $S.Fresh = Start-Hidden $PeopleEngine '-List -Quiet'; $S.FreshAt = Get-Date; $freshTimer.Start(); Update-PeopleCount }
 function Stop-Fresh { $freshTimer.Stop(); if ($S.Fresh) { try { if (-not $S.Fresh.HasExited) { $S.Fresh.Kill(); [void]$S.Fresh.WaitForExit(2000) } } catch {}; $S.Fresh.Dispose(); $S.Fresh = $null; $S.PeopleOld = $true } }      # what it read may be from before a change
-function Reset-People { Stop-Fresh; $S.PeopleOld = $true; if ($S.Page -eq 'PeoplePage') { Start-Fresh } }
+function Reset-People { Stop-Fresh; $S.PeopleOld = $true; if ($S.Page -eq 'PeoplePage') { Update-FromView; Start-Fresh } }
+# Another program (a sync, the scheduled one too) saved a newer list while this page is open: show it, at the same place
+function Update-FromView { if (-not $S.People) { return }; $n = Get-ViewStamp; if (-not $n -or $n -ceq $S.ViewStamp) { return }; if (Read-People) { Sync-PeopleRows } else { $S.ViewStamp = $n } }      # one that cannot be read is not tried again until it changes
 $freshTimer = New-Object Windows.Threading.DispatcherTimer; $freshTimer.Interval = [TimeSpan]::FromMilliseconds(250)
 $freshTimer.add_Tick({
   if (-not $S.Fresh) { $freshTimer.Stop(); return }; if ($S.Frame -or $S.Proc) { return }                  # a question is open or a change is being made: not now
@@ -359,7 +387,7 @@ $freshTimer.add_Tick({
   $code = $S.Fresh.ExitCode; $S.Fresh.Dispose(); $S.Fresh = $null; $freshTimer.Stop(); $S.FreshBad = $code -ne 0; $S.PeopleOld = $S.FreshBad
   if ($S.FreshBad -and -not $S.People) { if ($S.Page -eq 'PeoplePage') { Read-PeopleNow }; return }
   if ($S.FreshBad) { Update-PeopleCount; if ($S.Page -eq 'PeoplePage') { Show-Toast 'warn' 'Outlook could not be checked, so this list may be out of date. Press Refresh to try again.' }; return }
-  if ((Get-ViewStamp) -cne $S.ViewStamp -and (Read-People) -and $S.Page -eq 'PeoplePage') { $v = Find-Scroller $ui.PeopleList; $at = if ($v) { $v.VerticalOffset } else { 0 }; Update-PeopleList; Update-PeopleButtons; if ($v) { $v.ScrollToVerticalOffset($at) } } else { Update-PeopleCount }
+  if ((Get-ViewStamp) -cne $S.ViewStamp -and (Read-People) -and $S.Page -eq 'PeoplePage') { Sync-PeopleRows } else { Update-PeopleCount }
 })
 function Find-Scroller($E) { if ($E -is [Windows.Controls.ScrollViewer]) { return $E }; for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($E); $i++) { $r = Find-Scroller ([Windows.Media.VisualTreeHelper]::GetChild($E, $i)); if ($r) { return $r } } }
 function Show-People { $S.LastClick = ''; $peer = Get-Colleague; $ui.PeopleHint.Text = "Everyone in your Outlook contacts. Switch on who you want to share with $peer, or click a name to edit."
@@ -376,11 +404,18 @@ function Update-PeopleList {
   })
   $list = New-Object Collections.ArrayList; $by = @('', 'created', 'modified')[[Math]::Max(0, $ui.PeopleSort.SelectedIndex)]
   $sorted = if ($by) { $l | Sort-Object @{ Expression = { [string]$_.$by }; Descending = $true }, @{ Expression = { $_.name } } } else { $l | Sort-Object name }
-  foreach ($p in @($sorted)) { [void]$list.Add($p) }; $ui.PeopleList.ItemsSource = $list
+  foreach ($p in @($sorted)) { [void]$list.Add($p) }; $ui.PeopleList.ItemsSource = $list; $ui.PeopleList.SelectedItem = $(if ($S.Mark) { @($list | Where-Object { $_.id -ceq $S.Mark })[0] })      # the one just saved stays marked
   $ui.PeopleEmpty.Text = if ($list.Count) { '' } elseif ($S.People.Count) { 'Nobody found. Try fewer letters, or show all contacts.' } else { 'Your Outlook contacts folder is empty. Press New contact to add someone.' }
   Update-PeopleCount
 }
+# What was just saved must be in sight: a search or filter that hides it goes, and the list moves to it
+function Show-SavedRow([string]$Id) {
+  $in = { @($ui.PeopleList.Items | Where-Object { $_.id -ceq $Id }).Count -gt 0 }; $S.Mark = $Id
+  if (-not (& $in) -and $ui.PeopleSearch.Text) { $ui.PeopleSearch.Text = '' }; if (-not (& $in)) { $ui.PeopleFilter.SelectedIndex = 0 }
+  $row = @($ui.PeopleList.Items | Where-Object { $_.id -ceq $Id })[0]; if ($row) { $ui.PeopleList.SelectedItem = $row; $win.UpdateLayout(); $ui.PeopleList.ScrollIntoView($row) }
+}
 function Update-PeopleCount {
+  $ui.PeopleUpdating.Visibility = $(if ($S.Fresh -and $S.PeopleOld -and $S.People) { 'Visible' } else { 'Collapsed' })
   if (-not $S.People) { $ui.ShareAllBtn.IsEnabled = $ui.UnshareAllBtn.IsEnabled = $false; return }; $list = $ui.PeopleList.Items
   $on = @($list | Where-Object { $_.canShare -and -not $_.shared }).Count; $off = @($list | Where-Object { $_.canShare -and $_.shared }).Count
   $ui.ShareAllBtn.IsEnabled = $on -gt 0; $ui.ShareAllBtn.Content = $(if ($on) { "Share all $on shown" } else { 'Share all shown' })
@@ -402,14 +437,15 @@ function Set-ShareRange($Row, [bool]$On, [bool]$Shift) {
 function Undo-Shares { foreach ($k in @($S.Shares.Keys)) { if ($S.People -and $S.People.ContainsKey($k)) { $S.People[$k].shared = -not $S.Shares[$k] } }; $S.Shares.Clear(); Show-People }
 # Send one request to the tool that writes to Outlook, then update the list with what it says. $Done gets the result; a failure keeps the page as it is.
 function Start-PeopleChange($Change, [string]$Text, [scriptblock]$Done) {
-  $f = Join-Path $S.Store.Root 'contact-change.json'; [IO.File]::WriteAllText($f, ($Change | ConvertTo-Json -Depth 6)); Stop-Fresh; $S.PeopleDone = $Done; $S.From = $S.Page; $S.Shared = $Change.op -in 'share', 'keep' -or $Change['share'] -or ($S.Edit -and $S.Edit.Row -and ($S.Edit.Row.shared -or $S.Edit.Row.linked))
+  $f = Join-Path $S.Store.Root 'contact-change.json'; [IO.File]::WriteAllText($f, ($Change | ConvertTo-Json -Depth 6)); Stop-Fresh; $S.InStep = -not (Test-ViewNew); $S.PeopleDone = $Done; $S.From = $S.Page; $S.Shared = $Change.op -in 'share', 'keep' -or $Change['share'] -or ($S.Edit -and $S.Edit.Row -and ($S.Edit.Row.shared -or $S.Edit.Row.linked))
   [IO.File]::Delete((Join-Path $S.Store.Root 'reports\contacts-result.json'))
   Start-Engine $PeopleEngine "-Config `"$(Find-Config)`" -DataDir `"$($S.Store.Root)`" -ChangeFile `"$f`"" $Text { param($c, $o)
     [IO.File]::Delete((Join-Path $S.Store.Root 'contact-change.json')); $r = Join-Path $S.Store.Root 'reports\contacts-result.json'
     if ($c -ne 0 -or -not (Test-Path -LiteralPath $r)) { $m = Get-RunError $o; if ($S.From -eq 'EditPage') { Show-Page 'EditPage'; Update-EditButtons; Show-EditError $m } else { Show-People; Show-Toast 'bad' $m }; return }
     $j = [IO.File]::ReadAllText($r) | ConvertFrom-Json; [IO.File]::Delete($r)
     foreach ($p in @($j.rows)) { if ($p) { $p.dates = Format-Who $p.dates; $S.People[$p.id] = $p; $S.Shares.Remove($p.id) } }; foreach ($k in @($j.removed)) { if ($k) { $S.People.Remove($k); $S.Shares.Remove($k) } }
-    $S.Edit = $null; if ($S.Shared -and (Test-Armed)) { $S.Send = $true; $S.SentAt = [datetime]::MinValue; Set-Unsent; if ($S.NotBefore -ne [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue; $S.Fails = 0 } }; Show-People; if ($S.PeopleOld) { Start-Fresh }; & $S.PeopleDone $j }
+    if ($S.InStep) { $S.ViewStamp = Get-ViewStamp }      # the saved list got the same change
+    $S.Edit = $null; if ($S.Shared -and (Test-Armed)) { $S.Send = $true; $S.SentAt = [datetime]::MinValue; Set-Unsent; if ($S.NotBefore -ne [datetime]::MaxValue) { $S.NotBefore = [datetime]::MinValue; $S.Fails = 0 } }; Show-People; if ($S.From -eq 'EditPage' -and @($j.rows | Where-Object { $_ }).Count) { Show-SavedRow ([string]@($j.rows)[0].id) }; if ($S.PeopleOld) { Start-Fresh }; & $S.PeopleDone $j }
 }
 function Get-SendNote { if ($S.Send) { " Not on $(Get-Place) yet: see the bar below." } else { $(if (Test-Group) { ' The others get it after you and they sync.' } else { " $(Get-Colleague) gets it after you both sync." }) } }
 function Save-Shares { $l = @(foreach ($k in $S.Shares.Keys) { @{ id = $k; name = $S.People[$k].name; on = [bool]$S.Shares[$k] } })
@@ -659,10 +695,12 @@ function Get-ViewKey($V) { if (-not $V) { return '' }; $a = $V.attention; "$($V.
 function Read-Signal {
   $f = Join-Path $S.Store.Root 'watch.json'; if (-not [IO.File]::Exists($f)) { return }
   try { $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json } catch { return }; $k = "$($j.peer)|$($j.mine)"
+  $own = [string]$j.mine; if ($null -ne $S.SeenMine -and $own -cne $S.SeenMine) { Reset-People }; $S.SeenMine = $own      # my own contacts changed in Outlook
   if ($k -ceq $S.Seen) { return }; if ($null -ne $S.Seen -or $S.Auto) { $S.Want = $true }; $S.Seen = $k      # the window has just checked by itself: the first signal is only the starting point
 }
 function Step-Live {
   if ($S.Frame) { return }                                                            # a question is open: nothing may change behind it
+  if ($S.Page -eq 'PeoplePage' -and -not $S.Fresh -and -not $S.Proc) { Update-FromView }
   if ($S.Quiet) {
     if ($S.Queue -and $S.QuietMode -ne 'look' -and ($n_ = Get-CountText)) { $ui.BusySub.Text = "Finishing a background sync first: $n_" }
     if (-not $S.Quiet.HasExited) { if (((Get-Date).ToUniversalTime() - $S.QuietAt).TotalMinutes -gt 20 -and ((Get-Date).ToUniversalTime() - [IO.File]::GetLastWriteTimeUtc((Join-Path $S.Store.Root 'progress.txt'))).TotalMinutes -gt 10) { try { $S.Quiet.Kill(); Write-Activity $S.Store @{ kind = $(if ($S.QuietMode -eq 'auto') { 'live' } else { $S.QuietMode }); status = 'failed'; error = 'timed out: it hung and was stopped' } } catch {} }; return }
@@ -807,16 +845,17 @@ function Save-Setup {
   $e = if ($me -notmatch $mail) { 'Your own email address does not look right.' } elseif (-not $pe.Count) { "Fill in your colleague's email address." } elseif ($odd) { "`"$odd`" does not look like an email address." } elseif ($me -eq $pe[0]) { 'The two addresses are the same. The second one must be your colleague.' } elseif ($pe.Count -gt 4) { "You can sync with at most four colleagues. There are $($pe.Count) addresses here." }
        elseif (-not $exDir -and $si -notmatch '^https://[^/\s]+\.sharepoint\.com(/\S*)?$') { 'The SharePoint address should start with https:// and contain .sharepoint.com' } elseif ($cl -and $cl -notmatch $guid) { 'The Application ID should look like 00000000-0000-0000-0000-000000000000.' } elseif ($te -and $te -notmatch $guid -and $te -notmatch '\.') { 'The Tenant ID should look like 00000000-0000-0000-0000-000000000000.' }
   if ($e) { $ui.SetupError.Text = $e; return }
-  $c = if ($S.Cfg) { $S.Cfg } else { @{} }; $c['me'] = $me; $c.Remove('peer'); $c.Remove('peers'); if ($pe.Count -eq 1) { $c['peer'] = $pe[0] } else { $c['peers'] = $pe }; if ($si) { $c['sharePointSite'] = $si }
+  $c = @{}; if ($S.Cfg) { foreach ($k in $S.Cfg.Keys) { $c[$k] = $S.Cfg[$k] } }; $c['me'] = $me; $c.Remove('peer'); $c.Remove('peers'); if ($pe.Count -eq 1) { $c['peer'] = $pe[0] } else { $c['peers'] = $pe }; if ($si) { $c['sharePointSite'] = $si }
   if ($cl) { $c['clientId'] = $cl; $c['sitesSelected'] = $true } else { $c.Remove('clientId'); $c.Remove('sitesSelected') }; if ($te) { $c['tenant'] = $te } else { $c.Remove('tenant') }
-  Stop-Watcher; Stop-Fresh; $S.Fails = 0; $S.Group = @(); $S.Bad = @(); if ($S.Store) { [IO.File]::Delete((Join-Path $S.Store.Root 'notsent.txt')); [IO.File]::Delete((Join-Path $S.Store.Root 'lists.json')) }; $S.NotBefore = [datetime]::MinValue; $S.Pending = @{ deletes = @(); missing = @(); sent = @() }; $S.DelChoices.Clear(); Update-Badges; [IO.File]::WriteAllText((Find-Config), ($c | ConvertTo-Json)); [void](Read-Config); $S.View = $null; $S.People = $null; $S.Shares.Clear(); Show-View; Show-Toast 'good' 'Settings saved'
+  try { [void][IO.Directory]::CreateDirectory((Split-Path -Parent (Find-Config))); Write-FileSafely (Find-Config) ($c | ConvertTo-Json) } catch { $ui.SetupError.Text = "The settings could not be saved: $($_.Exception.Message)"; return }
+  Stop-Watcher; Stop-Fresh; $S.Fails = 0; $S.Group = @(); $S.Bad = @(); if ($S.Store) { [IO.File]::Delete((Join-Path $S.Store.Root 'notsent.txt')); [IO.File]::Delete((Join-Path $S.Store.Root 'lists.json')) }; $S.NotBefore = [datetime]::MinValue; $S.Pending = @{ deletes = @(); missing = @(); sent = @() }; $S.DelChoices.Clear(); Update-Badges; [void](Read-Config); $S.View = $null; $S.People = $null; $S.Shares.Clear(); Show-View; Show-Toast 'good' 'Settings saved'
 }
 
 # ---------------------------------------------------------------- buttons
 $ui.PrimaryBtn.add_Click({ switch ($ui.PrimaryBtn.Tag) { 'apply' { Start-Apply } 'restore' { Start-RestoreApply } 'share' { Save-Shares } 'new' { Show-Edit $null } 'person' { Save-Person } 'deletes' { Start-Deletes } 'log' { Open-Log } default { Start-Check } } })
 $ui.SecondaryBtn.add_Click({ if ($S.Page -eq 'RestorePage') { Show-Home } elseif ($S.Page -eq 'DeletesPage') { $S.DelChoices.Clear(); Show-Deletes } elseif ($S.Page -eq 'EditPage') { if (Test-Leave) { Show-People } } elseif ($S.Page -eq 'PeoplePage') { if ($S.Shares.Count) { Undo-Shares } else { Start-People -Refresh } } else { $S.Choices.Clear(); Start-Check } })
-$ui.HomeBtn.add_Click({ if (Test-Leave) { Show-Home } }); $ui.DeletesBtn.add_Click({ if (Test-Leave) { $ui.DeletesSearch.Text = ''; Show-Deletes } }); $ui.ActivityBtn.add_Click({ if (Test-Leave) { Show-Activity } }); $ui.RestoreBtn.add_Click({ if (Test-Leave) { Start-RestoreList '' } }); $ui.PeopleBtn.add_Click({ if (Test-Leave) { Start-People } })
-$ui.PeopleSearch.add_TextChanged({ $S.LastClick = ''; $ui.SearchGhost.Visibility = $(if ($ui.PeopleSearch.Text) { 'Collapsed' } else { 'Visible' }); Update-PeopleList }); $ui.PeopleSort.add_SelectionChanged({ if (-not $S.Loading) { $S.LastClick = ''; Update-PeopleList } })
+$ui.HomeBtn.add_Click({ if (Test-Leave) { Show-Home } }); $ui.DeletesBtn.add_Click({ if ((Test-Leave) -and (Test-LeaveSync)) { $ui.DeletesSearch.Text = ''; Show-Deletes } }); $ui.ActivityBtn.add_Click({ if ((Test-Leave) -and (Test-LeaveSync)) { Show-Activity } }); $ui.RestoreBtn.add_Click({ if ((Test-Leave) -and (Test-LeaveSync)) { Start-RestoreList '' } }); $ui.PeopleBtn.add_Click({ if ((Test-Leave) -and (Test-LeaveSync)) { Start-People } })
+$ui.PeopleSearch.add_TextChanged({ $S.LastClick = ''; if ($ui.PeopleSearch.Text) { $S.Mark = '' }; $ui.SearchGhost.Visibility = $(if ($ui.PeopleSearch.Text) { 'Collapsed' } else { 'Visible' }); Update-PeopleList }); $ui.PeopleSort.add_SelectionChanged({ if (-not $S.Loading) { $S.LastClick = ''; Update-PeopleList } })
 $ui.PeopleFilter.add_SelectionChanged({ if (-not $S.Loading) { $S.LastClick = ''; Update-PeopleList } })
 $ui.PeopleList.AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent, [Windows.RoutedEventHandler]{ param($from, $ev)      # one handler for every row: its switch or its name
   $c = $ev.OriginalSource; $row = $c.DataContext; if (-not $row -or -not $S.People -or -not $S.People.ContainsKey([string]$row.id)) { return }
@@ -828,7 +867,7 @@ $ui.RestoreAllBtn.add_Click({ Set-RestoreAll $true }); $ui.RestoreNoneBtn.add_Cl
 $ui.ShareAllBtn.add_Click({ Set-ShownShares $true }); $ui.UnshareAllBtn.add_Click({ Set-ShownShares $false })
 $ui.DeleteBtn.add_Click({ if (Test-Leave) { Remove-Person } })
 $ui.BackupList.add_SelectionChanged({ if (-not $S.Loading -and $ui.BackupList.SelectedItem) { Start-RestoreList $ui.BackupList.SelectedItem.Tag } })
-$ui.SettingsBtn.add_Click({ if (Test-Leave) { Show-Setup } }); $ui.CancelSetupBtn.add_Click({ Show-Home }); $ui.SaveBtn.add_Click({ Save-Setup })
+$ui.SettingsBtn.add_Click({ if ((Test-Leave) -and (Test-LeaveSync)) { Show-Setup } }); $ui.CancelSetupBtn.add_Click({ Show-Home }); $ui.SaveBtn.add_Click({ Save-Setup })
 $ui.LoadBtn.add_Click({ $d = New-Object Microsoft.Win32.OpenFileDialog; $d.Filter = 'Settings (config.json)|*.json'; if ($d.ShowDialog($win)) { try { $c = ConvertTo-Hashtable ([IO.File]::ReadAllText($d.FileName) | ConvertFrom-Json); $them = @(Split-Addresses (@($c['peers']) + @($c['peer']))); if ($them.Count -eq 1) { $ui.SMe.Text = $them[0]; $them = @() } elseif ($them -notcontains $ui.SMe.Text.Trim()) { $ui.SMe.Text = '' }
     $ui.SPeer.Text = @(@([string]$c['me']) + $them | Where-Object { $_ -and $_ -ne $ui.SMe.Text.Trim() }) -join "`r`n"; $ui.SSite.Text = [string]$c['sharePointSite']; $ui.SClient.Text = [string]$c['clientId']; $ui.STenant.Text = [string]$c['tenant']; $ui.SetupError.Text = ''; Show-Toast 'good' $(if ($ui.SMe.Text) { 'Filled in. Check it, then press Save.' } else { 'Filled in. Now type your own address at the top, then press Save.' }) } catch { $ui.SetupError.Text = 'That file could not be read.' } } })
 $ui.VersionBtn.add_Click({ try { Start-Outside "https://github.com/$Releases/releases/latest" } catch {} })
@@ -871,8 +910,22 @@ $win.add_Closing({
   } else { Close-Dialog $false; $live.Stop(); Stop-Fresh; Stop-Peek; if ($S.Store) { if ($S.Send -and (Test-Armed)) { if ($S.Quiet -and $S.QuietMode -eq 'look') { try { $S.Quiet.Kill(); [void]$S.Quiet.WaitForExit(2000) } catch {} }; if (-not $S.Quiet -or $S.QuietMode -eq 'look') { try { [void](Start-Hidden $Engine '-Live -SendOnly -Quiet') } catch {} } }; Stop-Watcher } }      # a save that was not sent yet still goes out
 })
 
+$moved = Move-ToDataHome $AppDir      # from the program folder, once
 if (Read-Config) { try { $v0 = Get-StoreJson $S.Store 'reports/preview.json'; if ($v0) { Set-Pending $v0 } } catch {}; if ((Test-Armed) -and (Test-Path (Join-Path $S.Store.Root 'unsent.txt'))) { $S.Send = $true }; if ($v0 -and $v0.status -ne 'interrupted') { $S.View = $v0; $S.LookKey = Get-ViewKey $v0 }; Show-View; if (Test-SignedIn) { $win.add_ContentRendered({ if (-not $TestHook) { Start-BackgroundCheck } }) } } else { $S.Cfg = $null; Update-Header; Show-Setup }
+if ($moved.Moved) { Show-Toast 'good' "Your settings and data have moved out of the program folder, to $(Get-DataHome). Nothing else changes." }
+if ($moved.Why -and $S.Store) { try { Add-CappedLine (Join-Path $S.Store.Root 'errors.log') "$((Get-Date).ToString('s'))  data not moved yet  $($moved.Why)" } catch {} }
+if ($S.Repaired -eq 'restored') { Show-Toast 'bad' 'The settings file was damaged, so the last good copy is used. Please check that Settings is right.' }
+elseif ($S.Repaired) { Show-Toast 'bad' "The settings file was damaged and could not be used. Please fill in your settings again. Your contacts are safe.`nThe damaged file is kept next to it: config.json.damaged-..." }
 $win.add_ContentRendered({ [void]$win.Dispatcher.BeginInvoke([Action]{ if ($S.Cfg -and -not $S.AutoKnown) { Update-Header }; if ($S.Store -and $S.Cfg -and -not $S.People) { try { [void](Read-People) } catch {} } }, [Windows.Threading.DispatcherPriority]::ApplicationIdle) })      # the saved list is ready before anyone asks for it
+# Never larger than the screen: a laptop at 150 % has less room than it seems. In a narrow window the search gets a line of its own.
+function Set-WindowSize([double]$W, [double]$H) { $win.MinWidth = [Math]::Min(780, $W); $win.MinHeight = [Math]::Min(520, $H); $win.Width = [Math]::Min(1000, $W); $win.Height = [Math]::Min(740, $H) }
+Set-WindowSize ([Windows.SystemParameters]::WorkArea.Width) ([Windows.SystemParameters]::WorkArea.Height)
+function Set-PeopleLayout([bool]$Narrow) {
+  $g = [Windows.Controls.Grid]; $r = [int]$Narrow
+  $g::SetColumnSpan($ui.PeopleFind, $(if ($Narrow) { 3 } else { 1 })); $g::SetRow($ui.PeopleFilter, $r); $g::SetRow($ui.PeopleSort, $r); $g::SetColumn($ui.PeopleFilter, 1 - $r)
+  $ui.PeopleFilter.Width = $(if ($Narrow) { [double]::NaN } else { 160 }); $ui.PeopleFilter.Margin = $(if ($Narrow) { '0,10,0,0' } else { '14,0,0,0' }); $ui.PeopleSort.Margin = $(if ($Narrow) { '10,10,0,0' } else { '10,0,0,0' })
+}
+$win.add_SizeChanged({ Set-PeopleLayout ($win.ActualWidth -lt 940) })
 function Show-Existing { if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }; $win.Topmost = $true; $win.Topmost = $false; [void]$win.Activate() }
 $raise = New-Object Windows.Threading.DispatcherTimer; $raise.Interval = [TimeSpan]::FromMilliseconds(500); $raise.add_Tick({ if ($open.WaitOne(0)) { Show-Existing } }); $raise.Start()
 Show-Version ''; if (-not $TestHook) { Start-VersionCheck; $daily.Start() }

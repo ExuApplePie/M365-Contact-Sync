@@ -1,6 +1,7 @@
 # Delegated sign-in for running the sync by hand from a PC: the signed-in person's own rights, nothing more.
 # Device-code flow (works in plain Windows PowerShell 5.1, no modules). Refreshes silently while a run is going.
 Set-StrictMode -Version 2.0
+Import-Module (Join-Path $PSScriptRoot 'Store.psm1')
 # Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
@@ -11,18 +12,32 @@ function Unprotect-Secret([string]$Blob) {
   $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
   try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
 }
+# The window, the watcher and the background runs all use the same saved sign-in: one at a time, so nobody takes half a file for "not signed in".
+function Invoke-WithAuthLock([string]$Path, [scriptblock]$Do) {
+  $n = $Path.ToLowerInvariant() -replace '\W', '_'; if ($n.Length -gt 200) { $n = $n.Substring($n.Length - 200) }
+  $m = New-Object Threading.Mutex $false, "Local\ContactSync.Auth.$n"; $mine = $false
+  try { try { $mine = $m.WaitOne(5000) } catch [Threading.AbandonedMutexException] { $mine = $true }; & $Do }      # after 5 s without an answer: go on without it
+  finally { if ($mine) { $m.ReleaseMutex() }; $m.Dispose() }
+}
 function Save-AuthCache {
   if (-not $script:Auth.ContainsKey('CachePath') -or -not $script:Auth.CachePath -or -not $script:Auth.Refresh) { return }
   try {
     $o = [ordered]@{ tenant = $script:Auth.Tenant; clientId = $script:Auth.ClientId; scope = $script:Auth.Scope; refresh = (Protect-Secret $script:Auth.Refresh) }
     $dir = Split-Path $script:Auth.CachePath; if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Force $dir) }
-    [IO.File]::WriteAllText($script:Auth.CachePath, ($o | ConvertTo-Json))
+    Invoke-WithAuthLock $script:Auth.CachePath { Write-FileSafely $script:Auth.CachePath ($o | ConvertTo-Json) }
   } catch { Write-Warning "Could not save the sign-in for next time: $($_.Exception.Message)" }
 }
 function Read-AuthCache([string]$Path, [string]$Tenant, [string]$ClientId, [string]$Scope) {
-  if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+  if (-not $Path) { return $null }
+  $o = Invoke-WithAuthLock $Path {
+    for ($n = 0; $n -lt 10; $n++) {      # busy or half written (an older version does that) is not the same as signed out: look again
+      if (-not [IO.File]::Exists($Path)) { return }
+      try { $j = [IO.File]::ReadAllText($Path) | ConvertFrom-Json; if ($j -and $j.refresh) { return $j } } catch {}
+      Start-Sleep -Milliseconds 100
+    }
+  }
+  if (-not $o) { return $null }
   try {
-    $o = [IO.File]::ReadAllText($Path) | ConvertFrom-Json
     if ($o.tenant -ne $Tenant -or $o.clientId -ne $ClientId -or $o.scope -ne $Scope) { return $null }
     Unprotect-Secret $o.refresh
   } catch { $null }

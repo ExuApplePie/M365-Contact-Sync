@@ -30,7 +30,7 @@ $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 defaults to old TLS versions; Microsoft only accepts TLS 1.2+. Without this, requests fail now and then with "underlying connection was closed".
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 # Optional config.json (same file Sync-Contacts.ps1 uses): fills anything not given on the command line.
-$cfgPath = Join-Path $PSScriptRoot '..\config.json'
+Import-Module (Join-Path $PSScriptRoot '..\src\Paths.psm1') -Force; $cfgPath = Find-Settings (Split-Path -Parent $PSScriptRoot)
 if (Test-Path -LiteralPath $cfgPath) {
   $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
   foreach ($pair in @(@('me','Mailbox'), @('tenant','Tenant'), @('clientId','ClientId'))) {
